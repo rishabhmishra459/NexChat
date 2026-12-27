@@ -45,6 +45,7 @@ public class AiController {
     public ResponseEntity<Map<String, Object>> status(@AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(Map.of(
                 "configured", aiService.isConfigured(),
+                "model", aiService.getModelName(),
                 "usedToday", aiService.getDailyUsed(principal.getId()),
                 "dailyLimit", aiService.getDailyLimit()
         ));

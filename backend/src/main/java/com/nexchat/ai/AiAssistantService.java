@@ -58,12 +58,16 @@ public class AiAssistantService {
         this.messageRepository = messageRepository;
         this.messageController = messageController;
         this.rateLimitService = rateLimitService;
-        this.apiKey = apiKey;
-        this.modelName = modelName;
+        this.apiKey = apiKey != null ? apiKey.trim() : "disabled";
+        this.modelName = modelName != null ? modelName.trim() : "gpt-4o-mini";
         this.dailyLimit = dailyLimit;
     }
 
     public record AiTextResult(String output, boolean aiGenerated, String model, long latencyMs) {}
+
+    public String getModelName() {
+        return modelName;
+    }
 
     public long getDailyUsed(UUID userId) {
         return usageRepository.countByUserIdAndCreatedAtAfter(userId, Instant.now().minus(24, ChronoUnit.HOURS));
@@ -93,6 +97,7 @@ public class AiAssistantService {
                         messageRepository.findTop20ByConversationIdAndDeletedFalseOrderByCreatedAtDesc(conversationId));
                 Collections.reverse(recent);
                 for (Message m : recent) {
+                    if (m.getContent() == null || m.getContent().isBlank()) continue;
                     if (m.isAiGenerated()) {
                         history.add(new AssistantMessage(m.getContent()));
                     } else {
@@ -121,9 +126,8 @@ public class AiAssistantService {
         } catch (Exception ex) {
             long latency = System.currentTimeMillis() - start;
             usageRepository.save(new AiUsageRecord(userId, "CHAT", modelName, latency, false, "PROVIDER_ERROR"));
-            log.error("AI provider error during chat", ex);
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_PROVIDER_ERROR",
-                    "AI provider is currently unavailable. Please try again later.");
+            log.error("AI provider error during chat (model={}): {}", modelName, ex.getMessage(), ex);
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_PROVIDER_ERROR", buildSafeProviderMessage(ex));
         }
     }
 
@@ -196,10 +200,30 @@ public class AiAssistantService {
         } catch (Exception ex) {
             long latency = System.currentTimeMillis() - start;
             usageRepository.save(new AiUsageRecord(userId, feature, modelName, latency, false, "PROVIDER_ERROR"));
-            log.error("AI provider error for feature {}", feature, ex);
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_PROVIDER_ERROR",
-                    "AI provider is currently unavailable. Please try again later.");
+            log.error("AI provider error for feature {} (model={}): {}", feature, modelName, ex.getMessage(), ex);
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_PROVIDER_ERROR", buildSafeProviderMessage(ex));
         }
+    }
+
+    private String buildSafeProviderMessage(Exception ex) {
+        String raw = String.valueOf(ex.getMessage());
+        if (ex.getCause() != null && ex.getCause().getMessage() != null) {
+            raw += " " + ex.getCause().getMessage();
+        }
+        String lower = raw.toLowerCase();
+        if (lower.contains("401") || lower.contains("invalid_api_key") || lower.contains("unauthorized") || lower.contains("incorrect api key")) {
+            return "AI API key is invalid (401). Please check AI_PROVIDER_API_KEY in Render Environment.";
+        }
+        if (lower.contains("429") || lower.contains("insufficient_quota") || lower.contains("quota") || lower.contains("rate limit")) {
+            return "AI provider quota exceeded or rate-limited (429). OpenAI free accounts have $0 API credit — use a free Groq API key (https://console.groq.com) or add billing credits.";
+        }
+        if (lower.contains("404") || lower.contains("model_not_found") || lower.contains("does not exist")) {
+            return "AI model or base URL not found (404). Check AI_MODEL (" + modelName + ") and ensure AI_BASE_URL has no trailing /v1.";
+        }
+        if (lower.contains("timeout") || lower.contains("timed out")) {
+            return "AI provider request timed out. Please try again.";
+        }
+        return "AI provider error. Check Render Logs for details (model: " + modelName + ").";
     }
 
     private void enforceLimits(UUID userId) {
