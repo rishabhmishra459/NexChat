@@ -22,7 +22,10 @@ export function useStompClient(
   useEffect(() => {
     if (!token) return;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsPath = import.meta.env.VITE_WS_URL || '/ws';
+    const isRender = window.location.hostname.endsWith('.onrender.com');
+    const wsPath =
+      import.meta.env.VITE_WS_URL ||
+      (isRender ? 'wss://nexchat-78sr.onrender.com/ws' : '/ws');
     const brokerURL = wsPath.startsWith('ws') ? wsPath : `${protocol}//${window.location.host}${wsPath}`;
 
     const client = new Client({

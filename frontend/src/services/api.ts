@@ -1,7 +1,10 @@
 import axios from 'axios';
 import { useAuthStore } from '../store/authStore';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+const isRender = typeof window !== 'undefined' && window.location.hostname.endsWith('.onrender.com');
+const API_BASE =
+  import.meta.env.VITE_API_BASE_URL ||
+  (isRender ? 'https://nexchat-78sr.onrender.com/api/v1' : '/api/v1');
 
 export const api = axios.create({
   baseURL: API_BASE,
