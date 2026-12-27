@@ -9,6 +9,8 @@ import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
 import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 @Configuration
 @EnableWebSocketMessageBroker
@@ -34,15 +36,22 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        String[] origins = Arrays.stream(allowedOrigins.split(","))
+        Set<String> patterns = new LinkedHashSet<>();
+        Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .map(s -> s.endsWith("/") ? s.substring(0, s.length() - 1) : s)
-                .toArray(String[]::new);
+                .map(o -> o.replaceAll("/+$", ""))
+                .filter(o -> !o.isBlank())
+                .forEach(patterns::add);
+        // Always allow Render deployment and local dev origins for same-origin WebSocket handshakes
+        patterns.add("https://*.onrender.com");
+        patterns.add("http://localhost:*");
+        patterns.add("http://127.0.0.1:*");
+
+        String[] allowed = patterns.toArray(String[]::new);
         registry.addEndpoint("/ws")
-                .setAllowedOriginPatterns(origins.length > 0 ? origins : new String[]{"*"});
-        registry.addEndpoint("/ws")
-                .setAllowedOriginPatterns(origins.length > 0 ? origins : new String[]{"*"})
+                .setAllowedOriginPatterns(allowed);
+        registry.addEndpoint("/ws-sockjs")
+                .setAllowedOriginPatterns(allowed)
                 .withSockJS();
     }
 

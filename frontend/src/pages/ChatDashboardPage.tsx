@@ -32,7 +32,8 @@ export const ChatDashboardPage: React.FC = () => {
   const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [activeCall, setActiveCall] = useState<ActiveCallSession | null>(null);
-  const [signalQueue, setSignalQueue] = useState<WebRtcSignalEvent[]>([]);
+  const [bufferedSignals, setBufferedSignals] = useState<WebRtcSignalEvent[]>([]);
+  const signalHandlerRef = useRef<((sig: WebRtcSignalEvent) => void) | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -69,14 +70,13 @@ export const ChatDashboardPage: React.FC = () => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
-  const { sendTyping, sendSignal, connected } = useStompClient(
+  const { connected, sendTyping, sendSignal } = useStompClient(
     activeId,
     (evt) => {
       const msg = evt.message as Message | undefined;
       if (!msg) return;
       if (evt.event === 'MESSAGE_CREATED') {
         setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-        loadConversations();
       } else if (evt.event === 'MESSAGE_UPDATED' || evt.event === 'MESSAGE_DELETED' || evt.event === 'MESSAGE_REACTION') {
         setMessages((prev) => prev.map((m) => (m.id === msg.id ? msg : m)));
       }
@@ -102,34 +102,34 @@ export const ChatDashboardPage: React.FC = () => {
         const c = evt.call as any;
         if (c.status === 'ENDED' || c.status === 'REJECTED' || c.status === 'MISSED') {
           setActiveCall(null);
-          setSignalQueue([]);
+          setBufferedSignals([]);
         } else if (c.status === 'ACCEPTED') {
           setActiveCall((prev) => (prev ? { ...prev, status: 'CONNECTED' } : null));
         }
       } else if (evt.event === 'WEBRTC_SIGNAL') {
-        setSignalQueue((prev) => [
-          ...prev,
-          {
-            callId: evt.callId as string,
-            fromUserId: evt.fromUserId as string,
-            signalType: evt.signalType as 'OFFER' | 'ANSWER' | 'ICE_CANDIDATE',
-            payload: evt.payload,
-          },
-        ]);
+        const sig: WebRtcSignalEvent = {
+          callId: evt.callId as string,
+          fromUserId: evt.fromUserId as string,
+          signalType: evt.signalType as string,
+          payload: evt.payload,
+        };
+        if (signalHandlerRef.current) {
+          signalHandlerRef.current(sig);
+        } else {
+          setBufferedSignals((prev) => [...prev, sig]);
+        }
+      }
+    },
+    (evt) => {
+      if (evt.event === 'MESSAGE_CREATED') {
+        const msg = evt.message as Message | undefined;
+        if (msg && msg.conversationId === activeId) {
+          setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+        }
+        void loadConversations();
       }
     }
   );
-
-  // Fallback sync so messages & new conversations always arrive even if WebSocket briefly drops
-  useEffect(() => {
-    const interval = setInterval(() => {
-      loadConversations();
-      if (activeId && !connected) {
-        loadMessages(activeId);
-      }
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [activeId, connected, showArchived]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -265,7 +265,13 @@ export const ChatDashboardPage: React.FC = () => {
       <aside className="w-80 shrink-0 border-r border-slate-200 dark:border-white/10 flex flex-col bg-slate-50/70 dark:bg-slate-900/50">
         <div className="p-4 border-b border-slate-200 dark:border-white/10 space-y-3">
           <div className="flex items-center justify-between">
-            <h1 className="text-lg font-bold tracking-tight">Messages</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-bold tracking-tight">Messages</h1>
+              <span
+                title={connected ? 'Real-time connected' : 'Connecting to real-time server...'}
+                className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'}`}
+              />
+            </div>
             <div className="flex gap-1.5">
               <button onClick={createAiChat} title="New AI Chat" className="p-2 rounded-lg hover:bg-indigo-500/15 text-indigo-400">
                 <Sparkles className="h-4 w-4" />
@@ -354,11 +360,10 @@ export const ChatDashboardPage: React.FC = () => {
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-400 flex items-center gap-1.5">
-                    <span className={`inline-block h-1.5 w-1.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                  <p className="text-xs text-slate-400">
                     {typingUser
                       ? `${typingUser} is typing...`
-                      : `${activeConv.members.length} participant${activeConv.members.length === 1 ? '' : 's'}${connected ? ' · Live' : ' · Syncing...'}`}
+                      : `${activeConv.members.length} participant${activeConv.members.length === 1 ? '' : 's'}`}
                   </p>
                 </div>
               </div>
@@ -629,11 +634,16 @@ export const ChatDashboardPage: React.FC = () => {
         <CallModal
           call={activeCall}
           sendSignal={sendSignal}
-          signalQueue={signalQueue}
-          onConsumeSignals={() => setSignalQueue([])}
+          registerSignalHandler={(h) => {
+            signalHandlerRef.current = h;
+          }}
+          bufferedSignals={bufferedSignals}
+          onClearBufferedSignals={(cid) => {
+            setBufferedSignals((prev) => prev.filter((s) => s.callId !== cid));
+          }}
           onClose={() => {
             setActiveCall(null);
-            setSignalQueue([]);
+            setBufferedSignals([]);
           }}
         />
       )}

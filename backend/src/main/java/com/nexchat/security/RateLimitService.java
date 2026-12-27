@@ -23,8 +23,8 @@ public class RateLimitService {
     }
 
     public void checkLimit(String key, long maxRequests, Duration window) {
-        long now = System.currentTimeMillis();
-        boolean allowed = (redisTemplate != null && now >= redisRetryAfterMs)
+        boolean useRedis = redisTemplate != null && System.currentTimeMillis() >= redisRetryAfterMs;
+        boolean allowed = useRedis
                 ? checkRedis(key, maxRequests, window)
                 : checkLocal(key, maxRequests, window);
         if (!allowed) {
@@ -41,8 +41,8 @@ public class RateLimitService {
             }
             return count == null || count <= maxRequests;
         } catch (Exception e) {
-            // Back off from unavailable Redis for 60s so requests stay fast
-            redisRetryAfterMs = System.currentTimeMillis() + 60_000L;
+            // Back off for 30s so deployments without Redis stay fast
+            redisRetryAfterMs = System.currentTimeMillis() + 30_000L;
             return checkLocal(key, maxRequests, window);
         }
     }

@@ -106,9 +106,15 @@ public class SecurityConfig {
         CorsConfiguration cfg = new CorsConfiguration();
         List<String> origins = Arrays.stream(allowedOrigins.split(","))
                 .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .map(s -> s.endsWith("/") ? s.substring(0, s.length() - 1) : s)
-                .toList();
+                .map(o -> o.replaceAll("/+$", ""))
+                .filter(o -> !o.isBlank())
+                .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
+        if (!origins.contains("https://*.onrender.com")) {
+            origins.add("https://*.onrender.com");
+        }
+        if (!origins.contains("http://localhost:*")) {
+            origins.add("http://localhost:*");
+        }
         cfg.setAllowedOriginPatterns(origins);
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Accept"));

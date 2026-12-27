@@ -3,6 +3,8 @@ package com.nexchat.calls;
 import com.nexchat.common.exception.ApiException;
 import com.nexchat.conversations.ConversationMemberRepository;
 import com.nexchat.security.UserPrincipal;
+import com.nexchat.users.User;
+import com.nexchat.users.UserRepository;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,6 +27,7 @@ public class CallController {
 
     private final CallHistoryRepository repository;
     private final ConversationMemberRepository memberRepository;
+    private final UserRepository userRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final String stunUrls;
     private final String turnUrl;
@@ -34,6 +37,7 @@ public class CallController {
     public CallController(
             CallHistoryRepository repository,
             ConversationMemberRepository memberRepository,
+            UserRepository userRepository,
             SimpMessagingTemplate messagingTemplate,
             @Value("${nexchat.webrtc.stun-urls:stun:stun.l.google.com:19302}") String stunUrls,
             @Value("${nexchat.webrtc.turn-url:}") String turnUrl,
@@ -42,6 +46,7 @@ public class CallController {
     ) {
         this.repository = repository;
         this.memberRepository = memberRepository;
+        this.userRepository = userRepository;
         this.messagingTemplate = messagingTemplate;
         this.stunUrls = stunUrls;
         this.turnUrl = turnUrl;
@@ -91,8 +96,14 @@ public class CallController {
         call.setStatus("RINGING");
         call = repository.save(call);
 
-        messagingTemplate.convertAndSend("/topic/users/" + req.calleeId() + "/calls",
-                Map.of("event", "INCOMING_CALL", "call", call, "callerName", principal.getUsername()));
+        String callerName = userRepository.findById(principal.getId())
+                .map(User::getDisplayName)
+                .orElse(principal.getUsername());
+        Map<String, Object> incoming = new HashMap<>();
+        incoming.put("event", "INCOMING_CALL");
+        incoming.put("call", call);
+        incoming.put("callerName", callerName);
+        messagingTemplate.convertAndSend("/topic/users/" + req.calleeId() + "/calls", incoming);
         return ResponseEntity.ok(call);
     }
 
@@ -128,15 +139,18 @@ public class CallController {
     // Relays WebRTC SDP offer/answer and ICE candidates ONLY — media travels directly via WebRTC DTLS-SRTP.
     @MessageMapping("/calls.signal")
     public void signal(@Payload SignalMessage msg, Principal principal) {
+        if (msg == null || msg.toUserId() == null || msg.callId() == null || msg.signalType() == null) {
+            return;
+        }
         if (principal instanceof UsernamePasswordAuthenticationToken token
                 && token.getPrincipal() instanceof UserPrincipal up) {
-            messagingTemplate.convertAndSend("/topic/users/" + msg.toUserId() + "/calls", Map.of(
-                    "event", "WEBRTC_SIGNAL",
-                    "callId", msg.callId(),
-                    "fromUserId", up.getId(),
-                    "signalType", msg.signalType(),
-                    "payload", msg.payload()
-            ));
+            Map<String, Object> event = new HashMap<>();
+            event.put("event", "WEBRTC_SIGNAL");
+            event.put("callId", msg.callId());
+            event.put("fromUserId", up.getId());
+            event.put("signalType", msg.signalType());
+            event.put("payload", msg.payload());
+            messagingTemplate.convertAndSend("/topic/users/" + msg.toUserId() + "/calls", event);
         }
     }
 }
