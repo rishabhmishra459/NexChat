@@ -39,6 +39,12 @@ public class AttachmentController {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     );
 
+    private static final Set<String> IMAGE_MIME_TYPES = Set.of(
+            "image/png", "image/jpeg", "image/webp", "image/gif"
+    );
+
+    private static final long AVATAR_MAX_BYTES = 5L * 1024L * 1024L;
+
     private final AttachmentRepository repository;
     private final ConversationMemberRepository memberRepository;
     private final Path storageDir;
@@ -120,6 +126,51 @@ public class AttachmentController {
                 .stream().map(this::toDto).toList());
     }
 
+    @PostMapping("/avatar")
+    public ResponseEntity<java.util.Map<String, String>> uploadAvatar(
+            @RequestParam("file") MultipartFile file,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) throws IOException {
+        if (file.isEmpty()) {
+            throw ApiException.badRequest("EMPTY_FILE", "Please select an image");
+        }
+        if (file.getSize() > AVATAR_MAX_BYTES) {
+            throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "FILE_TOO_LARGE", "Profile picture must be under 5 MB");
+        }
+        byte[] bytes = file.getBytes();
+        String detectedMime = tika.detect(bytes);
+        if (!IMAGE_MIME_TYPES.contains(detectedMime)) {
+            throw ApiException.badRequest("UNSUPPORTED_FILE_TYPE", "Only PNG, JPEG, WebP, or GIF images are allowed");
+        }
+        Path avatarDir = storageDir.resolve("avatars").normalize();
+        Files.createDirectories(avatarDir);
+        String filename = principal.getId() + "-" + UUID.randomUUID() + extensionFor(detectedMime);
+        Path target = avatarDir.resolve(filename).normalize();
+        if (!target.startsWith(avatarDir)) {
+            throw ApiException.badRequest("INVALID_PATH", "Invalid storage path");
+        }
+        Files.write(target, bytes);
+        String avatarUrl = "/api/v1/attachments/avatars/" + filename;
+        return ResponseEntity.status(HttpStatus.CREATED).body(java.util.Map.of("avatarUrl", avatarUrl));
+    }
+
+    @GetMapping("/avatars/{filename}")
+    public ResponseEntity<Resource> getAvatar(@PathVariable String filename) throws IOException {
+        String safeName = sanitizeFilename(filename);
+        Path avatarDir = storageDir.resolve("avatars").normalize();
+        Path filePath = avatarDir.resolve(safeName).normalize();
+        if (!filePath.startsWith(avatarDir) || !Files.exists(filePath)) {
+            throw ApiException.notFound("NOT_FOUND", "Avatar not found");
+        }
+        String mime = tika.detect(filePath);
+        Resource resource = new UrlResource(filePath.toUri());
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(mime))
+                .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(resource);
+    }
+
     @GetMapping("/{id}/download")
     public ResponseEntity<Resource> download(
             @PathVariable UUID id,
@@ -141,15 +192,19 @@ public class AttachmentController {
             throw ApiException.notFound("FILE_MISSING", "File is unavailable");
         }
         Resource resource = new UrlResource(filePath.toUri());
+        boolean isImage = IMAGE_MIME_TYPES.contains(att.getContentType());
+        String disposition = isImage
+                ? "inline; filename=\"" + att.getOriginalName() + "\""
+                : "attachment; filename=\"" + att.getOriginalName() + "\"";
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(att.getContentType()))
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + att.getOriginalName() + "\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
                 .header("X-Content-Type-Options", "nosniff")
                 .body(resource);
     }
 
     private AttachmentDto toDto(Attachment a) {
-        long expires = Instant.now().plusSeconds(900).getEpochSecond();
+        long expires = Instant.now().plusSeconds(604800).getEpochSecond();
         String url = "/api/v1/attachments/" + a.getId() + "/download?expires=" + expires + "&sig=" + sign(a.getId(), expires);
         return new AttachmentDto(a.getId(), a.getConversationId(), a.getOriginalName(), a.getContentType(),
                 a.getSizeBytes(), url, a.getCreatedAt());

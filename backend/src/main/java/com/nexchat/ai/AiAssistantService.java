@@ -38,6 +38,7 @@ public class AiAssistantService {
     private final MessageController messageController;
     private final RateLimitService rateLimitService;
     private final String apiKey;
+    private final String baseUrl;
     private final String modelName;
     private final long dailyLimit;
 
@@ -49,6 +50,7 @@ public class AiAssistantService {
             MessageController messageController,
             RateLimitService rateLimitService,
             @Value("${spring.ai.openai.api-key:disabled}") String apiKey,
+            @Value("${spring.ai.openai.base-url:https://api.openai.com}") String baseUrl,
             @Value("${spring.ai.openai.chat.options.model:gpt-4o-mini}") String modelName,
             @Value("${nexchat.ai.daily-user-limit:100}") long dailyLimit
     ) {
@@ -59,6 +61,7 @@ public class AiAssistantService {
         this.messageController = messageController;
         this.rateLimitService = rateLimitService;
         this.apiKey = apiKey != null ? apiKey.trim() : "disabled";
+        this.baseUrl = baseUrl != null ? baseUrl.trim() : "";
         this.modelName = modelName != null ? modelName.trim() : "gpt-4o-mini";
         this.dailyLimit = dailyLimit;
     }
@@ -67,6 +70,10 @@ public class AiAssistantService {
 
     public String getModelName() {
         return modelName;
+    }
+
+    public String getBaseUrl() {
+        return baseUrl;
     }
 
     public long getDailyUsed(UUID userId) {
@@ -218,7 +225,7 @@ public class AiAssistantService {
             return "AI provider quota exceeded or rate-limited (429). OpenAI free accounts have $0 API credit — use a free Groq API key (https://console.groq.com) or add billing credits.";
         }
         if (lower.contains("404") || lower.contains("model_not_found") || lower.contains("does not exist")) {
-            return "AI model or base URL not found (404). Check AI_MODEL (" + modelName + ") and ensure AI_BASE_URL has no trailing /v1.";
+            return "AI model or base URL not found (404). Active AI_BASE_URL=" + baseUrl + ", AI_MODEL=" + modelName + " (remove any trailing /v1 from AI_BASE_URL).";
         }
         if (lower.contains("timeout") || lower.contains("timed out")) {
             return "AI provider request timed out. Please try again.";

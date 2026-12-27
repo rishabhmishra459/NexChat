@@ -76,6 +76,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/forgot-password",
                                 "/api/v1/auth/reset-password",
                                 "/api/v1/attachments/*/download",
+                                "/api/v1/attachments/avatars/**",
                                 "/ws/**",
                                 "/actuator/health",
                                 "/actuator/info",

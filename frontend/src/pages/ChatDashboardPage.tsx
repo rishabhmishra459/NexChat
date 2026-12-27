@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search, Plus, Users, Sparkles, Send, Paperclip, Phone, Video,
-  Archive, MoreVertical, Reply, Edit3, Trash2, CheckCheck, Smile, X
+  Archive, MoreVertical, Reply, Edit3, Trash2, CheckCheck, Smile, X,
+  Image as ImageIcon, Palette, FileText, Download
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuthStore } from '../store/authStore';
@@ -12,6 +13,57 @@ import { CallModal, type ActiveCallSession, type WebRtcSignalEvent } from '../co
 import type { Conversation, Message, PageResponse, UserSummary } from '../types';
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '🚀', '🙏'];
+
+const CHAT_THEMES = {
+  midnight: {
+    label: 'Midnight',
+    swatch: 'from-indigo-500 to-purple-600',
+    bubble: 'bg-gradient-to-br from-indigo-500 via-purple-500 to-cyan-500 text-white',
+    canvas: 'bg-transparent',
+  },
+  ocean: {
+    label: 'Ocean',
+    swatch: 'from-sky-500 to-cyan-500',
+    bubble: 'bg-gradient-to-br from-sky-600 to-cyan-500 text-white',
+    canvas: 'bg-gradient-to-b from-sky-950/35 to-cyan-950/20',
+  },
+  emerald: {
+    label: 'Emerald',
+    swatch: 'from-emerald-500 to-teal-500',
+    bubble: 'bg-gradient-to-br from-emerald-600 to-teal-500 text-white',
+    canvas: 'bg-gradient-to-b from-emerald-950/35 to-teal-950/20',
+  },
+  sunset: {
+    label: 'Sunset',
+    swatch: 'from-rose-500 to-amber-500',
+    bubble: 'bg-gradient-to-br from-rose-500 to-orange-500 text-white',
+    canvas: 'bg-gradient-to-b from-rose-950/30 to-amber-950/15',
+  },
+  minimal: {
+    label: 'Minimal',
+    swatch: 'from-slate-500 to-slate-700',
+    bubble: 'bg-slate-700 text-white',
+    canvas: 'bg-slate-900/20',
+  },
+} as const;
+
+type ChatThemeKey = keyof typeof CHAT_THEMES;
+
+function parseAttachmentContent(content: string): { name: string; url: string } | null {
+  if (!content) return null;
+  if (content.includes('|')) {
+    const idx = content.indexOf('|');
+    const name = content.slice(0, idx).trim();
+    const url = content.slice(idx + 1).trim();
+    if (url.startsWith('/api/v1/attachments/') || url.startsWith('http://') || url.startsWith('https://')) {
+      return { name: name || 'file', url };
+    }
+  }
+  if (content.startsWith('/api/v1/attachments/')) {
+    return { name: 'Attachment', url: content };
+  }
+  return null;
+}
 
 export const ChatDashboardPage: React.FC = () => {
   const user = useAuthStore((s) => s.user);
@@ -33,9 +85,22 @@ export const ChatDashboardPage: React.FC = () => {
   const [error, setError] = useState('');
   const [activeCall, setActiveCall] = useState<ActiveCallSession | null>(null);
   const [bufferedSignals, setBufferedSignals] = useState<WebRtcSignalEvent[]>([]);
+  const [chatTheme, setChatTheme] = useState<ChatThemeKey>(() => {
+    const saved = typeof window !== 'undefined' ? localStorage.getItem('nexchat_chat_theme') : null;
+    return saved && saved in CHAT_THEMES ? (saved as ChatThemeKey) : 'midnight';
+  });
+  const [showThemeMenu, setShowThemeMenu] = useState(false);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
   const signalHandlerRef = useRef<((sig: WebRtcSignalEvent) => void) | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const imageRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const selectTheme = (t: ChatThemeKey) => {
+    setChatTheme(t);
+    localStorage.setItem('nexchat_chat_theme', t);
+    setShowThemeMenu(false);
+  };
 
   const activeConv = conversations.find((c) => c.id === activeId) || null;
 
@@ -188,7 +253,7 @@ export const ChatDashboardPage: React.FC = () => {
         },
       });
       await api.post(`/conversations/${activeId}/messages`, {
-        content: `Shared file: ${data.originalName}`,
+        content: `${data.originalName}|${data.signedDownloadUrl}`,
         type: data.contentType.startsWith('image/') ? 'IMAGE' : 'FILE',
       });
       await loadMessages(activeId);
@@ -323,7 +388,7 @@ export const ChatDashboardPage: React.FC = () => {
                       : 'hover:bg-slate-200/50 dark:hover:bg-white/5 border border-transparent'
                   }`}
                 >
-                  <Avatar name={c.title} online={c.type === 'DIRECT' ? peer?.online : undefined} isAi={c.type === 'AI'} />
+                  <Avatar name={c.title} src={c.type === 'DIRECT' ? peer?.avatarUrl : c.avatarUrl} online={c.type === 'DIRECT' ? peer?.online : undefined} isAi={c.type === 'AI'} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-sm truncate">{c.title}</span>
@@ -350,7 +415,11 @@ export const ChatDashboardPage: React.FC = () => {
           <>
             <header className="h-16 px-6 border-b border-slate-200 dark:border-white/10 flex items-center justify-between bg-white/80 dark:bg-slate-900/60 glass">
               <div className="flex items-center gap-3 min-w-0">
-                <Avatar name={activeConv.title} isAi={activeConv.type === 'AI'} />
+                <Avatar
+                  name={activeConv.title}
+                  src={activeConv.type === 'DIRECT' ? activeConv.members.find((m) => m.userId !== user?.id)?.avatarUrl : activeConv.avatarUrl}
+                  isAi={activeConv.type === 'AI'}
+                />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h2 className="font-semibold truncate">{activeConv.title}</h2>
@@ -368,7 +437,34 @@ export const ChatDashboardPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 relative">
+                <button
+                  onClick={() => setShowThemeMenu((v) => !v)}
+                  title="Change Chat Theme"
+                  className="p-2 rounded-xl hover:bg-white/10 text-slate-400 hover:text-white"
+                >
+                  <Palette className="h-4 w-4" />
+                </button>
+                {showThemeMenu && (
+                  <div className="absolute right-0 top-11 z-40 w-44 rounded-2xl border border-white/10 bg-slate-900/95 glass p-2 shadow-2xl space-y-1">
+                    <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Chat Theme</p>
+                    {(Object.keys(CHAT_THEMES) as ChatThemeKey[]).map((key) => {
+                      const t = CHAT_THEMES[key];
+                      return (
+                        <button
+                          key={key}
+                          onClick={() => selectTheme(key)}
+                          className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-xs transition ${
+                            chatTheme === key ? 'bg-white/10 text-white font-semibold' : 'text-slate-300 hover:bg-white/5'
+                          }`}
+                        >
+                          <span className={`h-3.5 w-3.5 rounded-full bg-gradient-to-br ${t.swatch}`} />
+                          {t.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 <button
                   onClick={() => startCall('VOICE')}
                   title={activeConv.type === 'DIRECT' ? 'Start Voice Call' : 'Voice Call (1:1 Direct Chats only)'}
@@ -414,10 +510,11 @@ export const ChatDashboardPage: React.FC = () => {
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto scrollbar-thin p-6 space-y-4">
+            <div className={`flex-1 overflow-y-auto scrollbar-thin p-6 space-y-4 transition-colors ${CHAT_THEMES[chatTheme].canvas}`}>
               <AnimatePresence initial={false}>
                 {messages.map((m) => {
                   const mine = m.senderId === user?.id && !m.aiGenerated;
+                  const att = (m.type === 'IMAGE' || m.type === 'FILE') ? parseAttachmentContent(m.content) : null;
                   return (
                     <motion.div
                       key={m.id}
@@ -425,12 +522,12 @@ export const ChatDashboardPage: React.FC = () => {
                       animate={{ opacity: 1, y: 0 }}
                       className={`group flex gap-2.5 ${mine ? 'justify-end' : 'justify-start'}`}
                     >
-                      {!mine && <Avatar name={m.senderName} size="sm" isAi={m.aiGenerated} />}
+                      {!mine && <Avatar name={m.senderName} src={m.senderAvatar} size="sm" isAi={m.aiGenerated} />}
                       <div className={`max-w-[72%] space-y-1 ${mine ? 'items-end' : 'items-start'} flex flex-col`}>
                         <div
-                          className={`rounded-2xl px-4 py-2.5 text-sm shadow-sm ${
+                          className={`rounded-2xl ${att && m.type === 'IMAGE' ? 'p-1.5' : 'px-4 py-2.5'} text-sm shadow-sm ${
                             mine
-                              ? 'gradient-brand text-white rounded-br-sm'
+                              ? `${CHAT_THEMES[chatTheme].bubble} rounded-br-sm`
                               : m.aiGenerated
                               ? 'bg-indigo-950/80 border border-indigo-500/30 text-indigo-100 rounded-bl-sm'
                               : 'bg-slate-200/80 dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-bl-sm'
@@ -443,6 +540,24 @@ export const ChatDashboardPage: React.FC = () => {
                           )}
                           {m.deleted ? (
                             <span className="italic opacity-60">This message was deleted</span>
+                          ) : att && m.type === 'IMAGE' ? (
+                            <img
+                              src={att.url}
+                              alt={att.name}
+                              onClick={() => setPreviewImage(att.url)}
+                              className="max-h-72 max-w-xs rounded-xl object-cover cursor-pointer hover:opacity-95 transition"
+                            />
+                          ) : att && m.type === 'FILE' ? (
+                            <a
+                              href={att.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="flex items-center gap-2.5 py-0.5 hover:underline"
+                            >
+                              <FileText className="h-5 w-5 shrink-0" />
+                              <span className="truncate max-w-[200px]">{att.name}</span>
+                              <Download className="h-4 w-4 shrink-0 opacity-80" />
+                            </a>
                           ) : (
                             <p className="whitespace-pre-wrap break-words">{m.content}</p>
                           )}
@@ -521,11 +636,30 @@ export const ChatDashboardPage: React.FC = () => {
                   e.target.value = '';
                 }}
               />
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                ref={imageRef}
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleFileUpload(f);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => imageRef.current?.click()}
+                className="p-2.5 rounded-xl hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400 hover:text-indigo-400"
+                title="Send image"
+              >
+                <ImageIcon className="h-5 w-5" />
+              </button>
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 className="p-2.5 rounded-xl hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400"
-                title="Attach file"
+                title="Attach file (PDF, TXT, DOCX)"
               >
                 <Paperclip className="h-5 w-5" />
               </button>
@@ -628,6 +762,24 @@ export const ChatDashboardPage: React.FC = () => {
               </button>
             )}
           </div>
+        </div>
+      )}
+      {previewImage && (
+        <div
+          onClick={() => setPreviewImage(null)}
+          className="fixed inset-0 z-50 bg-black/85 glass flex items-center justify-center p-6 cursor-zoom-out"
+        >
+          <button
+            onClick={() => setPreviewImage(null)}
+            className="absolute top-5 right-5 p-2 rounded-full bg-white/10 text-white hover:bg-white/20"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={previewImage}
+            alt="Preview"
+            className="max-h-[90vh] max-w-[90vw] rounded-2xl shadow-2xl object-contain"
+          />
         </div>
       )}
       {activeCall && (

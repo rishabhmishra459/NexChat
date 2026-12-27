@@ -46,6 +46,7 @@ public class AiController {
         return ResponseEntity.ok(Map.of(
                 "configured", aiService.isConfigured(),
                 "model", aiService.getModelName(),
+                "baseUrl", aiService.getBaseUrl(),
                 "usedToday", aiService.getDailyUsed(principal.getId()),
                 "dailyLimit", aiService.getDailyLimit()
         ));
