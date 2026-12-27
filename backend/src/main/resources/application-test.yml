@@ -1,0 +1,30 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:nexchat_test;DB_CLOSE_DELAY=-1;MODE=PostgreSQL
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+  flyway:
+    enabled: false
+  ai:
+    openai:
+      api-key: test-disabled
+
+nexchat:
+  jwt:
+    secret: test-jwt-secret-key-that-is-at-least-64-bytes-long-for-hs512-signing-algorithm!
+    access-expiration-minutes: 15
+    refresh-expiration-days: 7
+    cookie-secure: false
+    cookie-same-site: Lax
+  storage:
+    dir: ./target/test-uploads
+    signing-secret: test-file-signing-secret-32-chars-minimum!
+  mail:
+    enabled: false
+  ai:
+    daily-user-limit: 50

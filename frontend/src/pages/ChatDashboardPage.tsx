@@ -1,0 +1,624 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  Search, Plus, Users, Sparkles, Send, Paperclip, Phone, Video,
+  Archive, MoreVertical, Reply, Edit3, Trash2, CheckCheck, Smile, X
+} from 'lucide-react';
+import { api } from '../services/api';
+import { useAuthStore } from '../store/authStore';
+import { useStompClient } from '../hooks/useStompClient';
+import { Avatar } from '../components/Avatar';
+import { CallModal, type ActiveCallSession } from '../components/CallModal';
+import type { Conversation, Message, PageResponse, UserSummary } from '../types';
+
+const QUICK_EMOJIS = ['👍', '❤️', '😂', '🚀', '🙏'];
+
+export const ChatDashboardPage: React.FC = () => {
+  const user = useAuthStore((s) => s.user);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [composer, setComposer] = useState('');
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [editing, setEditing] = useState<Message | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [typingUser, setTypingUser] = useState<string | null>(null);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [showNewModal, setShowNewModal] = useState<'direct' | 'group' | null>(null);
+  const [userQuery, setUserQuery] = useState('');
+  const [foundUsers, setFoundUsers] = useState<UserSummary[]>([]);
+  const [groupTitle, setGroupTitle] = useState('');
+  const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [activeCall, setActiveCall] = useState<ActiveCallSession | null>(null);
+  const [incomingSignal, setIncomingSignal] = useState<{ callId: string; fromUserId: string; signalType: string; payload: any } | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const activeConv = conversations.find((c) => c.id === activeId) || null;
+
+  const loadConversations = async () => {
+    try {
+      const { data } = await api.get<Conversation[]>(`/conversations?archived=${showArchived}`);
+      setConversations(data);
+      if (!activeId && data.length > 0) setActiveId(data[0].id);
+    } catch {
+      setError('Failed to load conversations.');
+    }
+  };
+
+  const loadMessages = async (convId: string) => {
+    try {
+      const { data } = await api.get<PageResponse<Message>>(`/conversations/${convId}/messages?size=50`);
+      setMessages([...data.items].reverse());
+    } catch {
+      setError('Failed to load messages.');
+    }
+  };
+
+  useEffect(() => {
+    loadConversations();
+  }, [showArchived]);
+
+  useEffect(() => {
+    if (activeId) loadMessages(activeId);
+  }, [activeId]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length]);
+
+  const { sendTyping, sendSignal } = useStompClient(
+    activeId,
+    (evt) => {
+      const msg = evt.message as Message | undefined;
+      if (!msg) return;
+      if (evt.event === 'MESSAGE_CREATED') {
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      } else if (evt.event === 'MESSAGE_UPDATED' || evt.event === 'MESSAGE_DELETED' || evt.event === 'MESSAGE_REACTION') {
+        setMessages((prev) => prev.map((m) => (m.id === msg.id ? msg : m)));
+      }
+    },
+    (evt) => {
+      if (evt.userId !== user?.id) {
+        setTypingUser(evt.typing ? evt.username : null);
+      }
+    },
+    (evt) => {
+      if (evt.event === 'INCOMING_CALL' && evt.call) {
+        const c = evt.call as any;
+        setActiveCall({
+          callId: c.id,
+          conversationId: c.conversationId,
+          peerId: c.callerId,
+          peerName: (evt.callerName as string) || 'Caller',
+          callType: c.callType === 'VIDEO' ? 'VIDEO' : 'VOICE',
+          direction: 'incoming',
+          status: 'RINGING',
+        });
+      } else if (evt.event === 'CALL_STATUS' && evt.call) {
+        const c = evt.call as any;
+        if (c.status === 'ENDED' || c.status === 'REJECTED' || c.status === 'MISSED') {
+          setActiveCall(null);
+        } else if (c.status === 'ACCEPTED') {
+          setActiveCall((prev) => (prev ? { ...prev, status: 'CONNECTED' } : null));
+        }
+      } else if (evt.event === 'WEBRTC_SIGNAL') {
+        setIncomingSignal({
+          callId: evt.callId as string,
+          fromUserId: evt.fromUserId as string,
+          signalType: evt.signalType as string,
+          payload: evt.payload,
+        });
+      }
+    }
+  );
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeId || !composer.trim()) return;
+    setError('');
+    try {
+      if (editing) {
+        const { data } = await api.patch<Message>(`/conversations/${activeId}/messages/${editing.id}`, {
+          content: composer.trim(),
+        });
+        setMessages((prev) => prev.map((m) => (m.id === data.id ? data : m)));
+        setEditing(null);
+      } else if (activeConv?.type === 'AI') {
+        const prompt = composer.trim();
+        setComposer('');
+        await api.post('/ai/chat', { conversationId: activeId, prompt });
+        await loadMessages(activeId);
+        return;
+      } else {
+        const { data } = await api.post<Message>(`/conversations/${activeId}/messages`, {
+          content: composer.trim(),
+          replyToId: replyTo?.id,
+        });
+        setMessages((prev) => (prev.some((m) => m.id === data.id) ? prev : [...prev, data]));
+        setReplyTo(null);
+      }
+      setComposer('');
+      sendTyping(false);
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'Message failed to send.');
+    }
+  };
+
+  const handleDelete = async (msgId: string) => {
+    if (!activeId) return;
+    await api.delete(`/conversations/${activeId}/messages/${msgId}`);
+    setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, deleted: true, content: '' } : m)));
+  };
+
+  const handleReaction = async (msgId: string, emoji: string) => {
+    if (!activeId) return;
+    const { data } = await api.post<Message>(`/conversations/${activeId}/messages/${msgId}/reactions`, { emoji });
+    setMessages((prev) => prev.map((m) => (m.id === data.id ? data : m)));
+  };
+
+  const handleFileUpload = async (file: File) => {
+    if (!activeId) return;
+    const fd = new FormData();
+    fd.append('conversationId', activeId);
+    fd.append('file', file);
+    setUploadPct(0);
+    try {
+      const { data } = await api.post('/attachments/upload', fd, {
+        onUploadProgress: (e) => {
+          if (e.total) setUploadPct(Math.round((e.loaded * 100) / e.total));
+        },
+      });
+      await api.post(`/conversations/${activeId}/messages`, {
+        content: `Shared file: ${data.originalName}`,
+        type: data.contentType.startsWith('image/') ? 'IMAGE' : 'FILE',
+      });
+      await loadMessages(activeId);
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'File upload failed.');
+    } finally {
+      setUploadPct(null);
+    }
+  };
+
+  const startCall = async (type: 'VOICE' | 'VIDEO') => {
+    if (!activeConv || activeConv.type !== 'DIRECT') {
+      setError('Audio and video calls are available in 1:1 Direct chats. Click + to start a direct chat with another user.');
+      return;
+    }
+    const peer = activeConv.members.find((m) => m.userId !== user?.id);
+    if (!peer) return;
+    try {
+      const { data } = await api.post('/calls', { conversationId: activeConv.id, calleeId: peer.userId, callType: type });
+      setError('');
+      setActiveCall({
+        callId: data.id,
+        conversationId: activeConv.id,
+        peerId: peer.userId,
+        peerName: peer.displayName,
+        callType: type,
+        direction: 'outgoing',
+        status: 'RINGING',
+      });
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'Could not start call.');
+    }
+  };
+
+  const searchUsers = async (q: string) => {
+    setUserQuery(q);
+    const { data } = await api.get<PageResponse<UserSummary>>(`/users/search?q=${encodeURIComponent(q)}`);
+    setFoundUsers(data.items);
+  };
+
+  const createDirect = async (targetUserId: string) => {
+    const { data } = await api.post<Conversation>('/conversations/direct', { targetUserId });
+    setShowNewModal(null);
+    await loadConversations();
+    setActiveId(data.id);
+  };
+
+  const createGroup = async () => {
+    if (!groupTitle.trim() || selectedGroupIds.length === 0) return;
+    const { data } = await api.post<Conversation>('/conversations/group', {
+      title: groupTitle.trim(),
+      memberIds: selectedGroupIds,
+    });
+    setGroupTitle('');
+    setSelectedGroupIds([]);
+    setShowNewModal(null);
+    await loadConversations();
+    setActiveId(data.id);
+  };
+
+  const createAiChat = async () => {
+    const { data } = await api.post<Conversation>('/conversations/ai');
+    await loadConversations();
+    setActiveId(data.id);
+  };
+
+  const filteredConvs = conversations.filter((c) =>
+    (c.title || '').toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  return (
+    <div className="h-full flex bg-white dark:bg-slate-950">
+      {/* Sidebar */}
+      <aside className="w-80 shrink-0 border-r border-slate-200 dark:border-white/10 flex flex-col bg-slate-50/70 dark:bg-slate-900/50">
+        <div className="p-4 border-b border-slate-200 dark:border-white/10 space-y-3">
+          <div className="flex items-center justify-between">
+            <h1 className="text-lg font-bold tracking-tight">Messages</h1>
+            <div className="flex gap-1.5">
+              <button onClick={createAiChat} title="New AI Chat" className="p-2 rounded-lg hover:bg-indigo-500/15 text-indigo-400">
+                <Sparkles className="h-4 w-4" />
+              </button>
+              <button onClick={() => { setShowNewModal('group'); searchUsers(''); }} title="New Group" className="p-2 rounded-lg hover:bg-white/10">
+                <Users className="h-4 w-4" />
+              </button>
+              <button onClick={() => { setShowNewModal('direct'); searchUsers(''); }} title="New Direct Chat" className="p-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-500">
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="relative">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search conversations..."
+              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-800/70 pl-9 pr-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <button
+            onClick={() => setShowArchived((v) => !v)}
+            className="text-xs font-medium text-slate-500 hover:text-indigo-400 flex items-center gap-1.5"
+          >
+            <Archive className="h-3.5 w-3.5" />
+            {showArchived ? 'Showing archived — view active' : 'View archived'}
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto scrollbar-thin p-2 space-y-1">
+          {filteredConvs.length === 0 ? (
+            <div className="p-6 text-center text-sm text-slate-400">
+              No conversations yet. Start a direct chat, group, or AI session.
+            </div>
+          ) : (
+            filteredConvs.map((c) => {
+              const peer = c.members.find((m) => m.userId !== user?.id);
+              const isActive = c.id === activeId;
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => setActiveId(c.id)}
+                  className={`w-full flex items-center gap-3 p-3 rounded-xl text-left transition ${
+                    isActive
+                      ? 'bg-indigo-600/15 border border-indigo-500/30'
+                      : 'hover:bg-slate-200/50 dark:hover:bg-white/5 border border-transparent'
+                  }`}
+                >
+                  <Avatar name={c.title} online={c.type === 'DIRECT' ? peer?.online : undefined} isAi={c.type === 'AI'} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-sm truncate">{c.title}</span>
+                      {c.unreadCount > 0 && (
+                        <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-indigo-600 text-white">
+                          {c.unreadCount}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-400 truncate mt-0.5">
+                      {c.lastMessagePreview || (c.type === 'AI' ? 'Powered by Spring AI' : 'No messages yet')}
+                    </p>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </aside>
+
+      {/* Main Chat Pane */}
+      <section className="flex-1 flex flex-col min-w-0">
+        {activeConv ? (
+          <>
+            <header className="h-16 px-6 border-b border-slate-200 dark:border-white/10 flex items-center justify-between bg-white/80 dark:bg-slate-900/60 glass">
+              <div className="flex items-center gap-3 min-w-0">
+                <Avatar name={activeConv.title} isAi={activeConv.type === 'AI'} />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-semibold truncate">{activeConv.title}</h2>
+                    {activeConv.type === 'AI' && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-semibold">
+                        AI Assistant
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    {typingUser
+                      ? `${typingUser} is typing...`
+                      : `${activeConv.members.length} participant${activeConv.members.length === 1 ? '' : 's'}`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => startCall('VOICE')}
+                  title={activeConv.type === 'DIRECT' ? 'Start Voice Call' : 'Voice Call (1:1 Direct Chats only)'}
+                  className={`p-2 rounded-xl transition ${
+                    activeConv.type === 'DIRECT'
+                      ? 'hover:bg-emerald-500/20 text-emerald-400 hover:text-emerald-300'
+                      : 'text-slate-500/60 hover:bg-white/5 hover:text-slate-300'
+                  }`}
+                >
+                  <Phone className="h-4 w-4" />
+                </button>
+                <button
+                  onClick={() => startCall('VIDEO')}
+                  title={activeConv.type === 'DIRECT' ? 'Start Video Call' : 'Video Call (1:1 Direct Chats only)'}
+                  className={`p-2 rounded-xl transition ${
+                    activeConv.type === 'DIRECT'
+                      ? 'hover:bg-indigo-500/20 text-indigo-400 hover:text-indigo-300'
+                      : 'text-slate-500/60 hover:bg-white/5 hover:text-slate-300'
+                  }`}
+                >
+                  <Video className="h-4 w-4" />
+                </button>
+                <button
+                  onClick={async () => {
+                    await api.patch(`/conversations/${activeConv.id}/archive?archived=${!activeConv.archived}`);
+                    await loadConversations();
+                  }}
+                  title="Archive conversation"
+                  className="p-2 rounded-xl hover:bg-white/10 text-slate-400 hover:text-white"
+                >
+                  <Archive className="h-4 w-4" />
+                </button>
+                <button className="p-2 rounded-xl hover:bg-white/10 text-slate-400">
+                  <MoreVertical className="h-4 w-4" />
+                </button>
+              </div>
+            </header>
+
+            {error && (
+              <div className="mx-6 mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-300 flex justify-between">
+                <span>{error}</span>
+                <button onClick={() => setError('')}><X className="h-3.5 w-3.5" /></button>
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto scrollbar-thin p-6 space-y-4">
+              <AnimatePresence initial={false}>
+                {messages.map((m) => {
+                  const mine = m.senderId === user?.id && !m.aiGenerated;
+                  return (
+                    <motion.div
+                      key={m.id}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className={`group flex gap-2.5 ${mine ? 'justify-end' : 'justify-start'}`}
+                    >
+                      {!mine && <Avatar name={m.senderName} size="sm" isAi={m.aiGenerated} />}
+                      <div className={`max-w-[72%] space-y-1 ${mine ? 'items-end' : 'items-start'} flex flex-col`}>
+                        <div
+                          className={`rounded-2xl px-4 py-2.5 text-sm shadow-sm ${
+                            mine
+                              ? 'gradient-brand text-white rounded-br-sm'
+                              : m.aiGenerated
+                              ? 'bg-indigo-950/80 border border-indigo-500/30 text-indigo-100 rounded-bl-sm'
+                              : 'bg-slate-200/80 dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-bl-sm'
+                          }`}
+                        >
+                          {m.aiGenerated && (
+                            <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-cyan-300 mb-1">
+                              <Sparkles className="h-3 w-3" /> Generated by AI
+                            </div>
+                          )}
+                          {m.deleted ? (
+                            <span className="italic opacity-60">This message was deleted</span>
+                          ) : (
+                            <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 text-[10px] text-slate-400 px-1">
+                          <span>{new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                          {m.edited && <span>(edited)</span>}
+                          {mine && <CheckCheck className={`h-3 w-3 ${m.readBy?.length ? 'text-cyan-400' : 'text-slate-400'}`} />}
+
+                          {!m.deleted && (
+                            <div className="hidden group-hover:flex items-center gap-1 ml-1">
+                              {QUICK_EMOJIS.slice(0, 3).map((em) => (
+                                <button key={em} onClick={() => handleReaction(m.id, em)} className="hover:scale-125 transition">
+                                  {em}
+                                </button>
+                              ))}
+                              <button onClick={() => setReplyTo(m)} title="Reply"><Reply className="h-3 w-3" /></button>
+                              {mine && (
+                                <>
+                                  <button onClick={() => { setEditing(m); setComposer(m.content); }} title="Edit"><Edit3 className="h-3 w-3" /></button>
+                                  <button onClick={() => handleDelete(m.id)} title="Delete" className="hover:text-rose-400"><Trash2 className="h-3 w-3" /></button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {Object.keys(m.reactions || {}).length > 0 && (
+                          <div className="flex gap-1 flex-wrap">
+                            {Object.entries(m.reactions).map(([emoji, count]) => (
+                              <button
+                                key={emoji}
+                                onClick={() => handleReaction(m.id, emoji)}
+                                className="px-2 py-0.5 rounded-full text-xs bg-slate-200 dark:bg-white/10 hover:bg-indigo-500/20"
+                              >
+                                {emoji} {count}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+              <div ref={bottomRef} />
+            </div>
+
+            {uploadPct !== null && (
+              <div className="mx-6 mb-2 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div className="h-full gradient-brand transition-all" style={{ width: `${uploadPct}%` }} />
+              </div>
+            )}
+
+            {(replyTo || editing) && (
+              <div className="mx-6 mb-2 px-4 py-2 rounded-xl bg-slate-800/80 border border-white/10 text-xs flex items-center justify-between">
+                <span className="truncate text-slate-300">
+                  {editing ? 'Editing message: ' : `Replying to ${replyTo?.senderName}: `}
+                  <em className="opacity-80">{(editing || replyTo)?.content}</em>
+                </span>
+                <button onClick={() => { setReplyTo(null); setEditing(null); setComposer(''); }}>
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            <form onSubmit={handleSend} className="p-4 border-t border-slate-200 dark:border-white/10 flex items-center gap-2">
+              <input
+                type="file"
+                ref={fileRef}
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleFileUpload(f);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="p-2.5 rounded-xl hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400"
+                title="Attach file"
+              >
+                <Paperclip className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setComposer((c) => c + ' 😊')}
+                className="p-2.5 rounded-xl hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400"
+                title="Insert emoji"
+              >
+                <Smile className="h-5 w-5" />
+              </button>
+              <input
+                value={composer}
+                onChange={(e) => {
+                  setComposer(e.target.value);
+                  sendTyping(e.target.value.length > 0);
+                }}
+                placeholder={activeConv.type === 'AI' ? 'Ask NexChat AI anything...' : 'Write a message...'}
+                className="flex-1 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-slate-800/70 px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500"
+              />
+              <button
+                type="submit"
+                className="p-2.5 rounded-xl gradient-brand text-white shadow-lg shadow-indigo-500/20 hover:opacity-95"
+              >
+                <Send className="h-5 w-5" />
+              </button>
+            </form>
+          </>
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center text-center p-8">
+            <div className="h-16 w-16 rounded-2xl gradient-brand flex items-center justify-center mb-4 shadow-xl">
+              <Sparkles className="h-8 w-8 text-white" />
+            </div>
+            <h2 className="text-2xl font-bold mb-2">Welcome to NexChat AI</h2>
+            <p className="text-slate-400 max-w-sm text-sm mb-6">
+              Select a conversation from the sidebar, start a secure 1:1 or group chat, or launch a live AI Assistant thread.
+            </p>
+            <button onClick={createAiChat} className="rounded-xl gradient-brand px-5 py-2.5 text-sm font-semibold text-white">
+              Start AI Chat
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* New Chat / Group Modal */}
+      {showNewModal && (
+        <div className="fixed inset-0 bg-black/60 glass flex items-center justify-center z-50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-lg">{showNewModal === 'direct' ? 'New Direct Chat' : 'Create Group'}</h3>
+              <button onClick={() => setShowNewModal(null)}><X className="h-5 w-5 text-slate-400" /></button>
+            </div>
+            {showNewModal === 'group' && (
+              <input
+                value={groupTitle}
+                onChange={(e) => setGroupTitle(e.target.value)}
+                placeholder="Group name"
+                className="w-full rounded-xl border border-white/10 bg-slate-800 px-3 py-2 text-sm"
+              />
+            )}
+            <input
+              value={userQuery}
+              onChange={(e) => searchUsers(e.target.value)}
+              placeholder="Search users by name or email..."
+              className="w-full rounded-xl border border-white/10 bg-slate-800 px-3 py-2 text-sm"
+            />
+            <div className="max-h-56 overflow-y-auto space-y-1.5">
+              {foundUsers.map((u) => {
+                const checked = selectedGroupIds.includes(u.id);
+                return (
+                  <button
+                    key={u.id}
+                    onClick={() =>
+                      showNewModal === 'direct'
+                        ? createDirect(u.id)
+                        : setSelectedGroupIds((prev) =>
+                            checked ? prev.filter((id) => id !== u.id) : [...prev, u.id]
+                          )
+                    }
+                    className={`w-full flex items-center gap-3 p-2.5 rounded-xl text-left ${
+                      checked ? 'bg-indigo-600/25 border border-indigo-500/40' : 'hover:bg-white/5'
+                    }`}
+                  >
+                    <Avatar name={u.displayName} size="sm" online={u.online} />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium truncate">{u.displayName}</p>
+                      <p className="text-xs text-slate-400 truncate">@{u.username}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            {showNewModal === 'group' && (
+              <button
+                onClick={createGroup}
+                disabled={!groupTitle.trim() || selectedGroupIds.length === 0}
+                className="w-full rounded-xl gradient-brand py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                Create Group ({selectedGroupIds.length})
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {activeCall && (
+        <CallModal
+          call={activeCall}
+          sendSignal={sendSignal}
+          incomingSignal={incomingSignal}
+          onClose={() => {
+            setActiveCall(null);
+            setIncomingSignal(null);
+          }}
+        />
+      )}
+    </div>
+  );
+};

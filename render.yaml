@@ -1,0 +1,109 @@
+# Render Blueprint for NexChat AI
+# Docs: https://render.com/docs/blueprint-spec
+#
+# After pushing this repo to GitHub:
+# 1. Render Dashboard -> New -> Blueprint -> select your GitHub repo.
+# 2. Fill in the prompted env vars (marked sync: false):
+#    - JWT_SECRET: random string, MINIMUM 64 characters (e.g. openssl rand -base64 64)
+#    - CORS_ALLOWED_ORIGINS: your frontend URL (e.g. https://nexchat-frontend.onrender.com)
+#    - FRONTEND_URL: your frontend URL
+#    - AI_PROVIDER_API_KEY: OpenAI / compatible API key (or "disabled")
+#    - VITE_API_BASE_URL: https://<your-backend>.onrender.com/api/v1
+#    - VITE_WS_URL: wss://<your-backend>.onrender.com/ws
+
+databases:
+  - name: nexchat-postgres
+    databaseName: nexchat
+    user: nexchat
+    plan: free
+
+services:
+  - type: keyvalue
+    name: nexchat-redis
+    plan: free
+    ipAllowList: []
+
+  - type: web
+    name: nexchat-backend
+    runtime: docker
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    plan: starter
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: MANAGEMENT_HEALTH_MAIL_ENABLED
+        value: "false"
+      - key: DB_HOST
+        fromDatabase:
+          name: nexchat-postgres
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: nexchat-postgres
+          property: port
+      - key: POSTGRES_DB
+        fromDatabase:
+          name: nexchat-postgres
+          property: database
+      - key: POSTGRES_USER
+        fromDatabase:
+          name: nexchat-postgres
+          property: user
+      - key: POSTGRES_PASSWORD
+        fromDatabase:
+          name: nexchat-postgres
+          property: password
+      - key: REDIS_HOST
+        fromService:
+          type: keyvalue
+          name: nexchat-redis
+          property: host
+      - key: REDIS_PORT
+        fromService:
+          type: keyvalue
+          name: nexchat-redis
+          property: port
+      - key: JWT_SECRET
+        sync: false
+      - key: FILE_SIGNING_SECRET
+        generateValue: true
+      - key: FILE_STORAGE_DIR
+        value: /tmp/nexchat-uploads
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAME_SITE
+        value: None
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: AI_PROVIDER_API_KEY
+        value: disabled
+      - key: AI_MODEL
+        value: gpt-4o-mini
+      - key: WEBRTC_STUN_URLS
+        value: stun:stun.l.google.com:19302
+      - key: WEBRTC_TURN_URL
+        sync: false
+      - key: WEBRTC_TURN_USERNAME
+        sync: false
+      - key: WEBRTC_TURN_CREDENTIAL
+        sync: false
+
+  - type: web
+    name: nexchat-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false
+      - key: VITE_WS_URL
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
