@@ -13,18 +13,35 @@ export interface ActiveCallSession {
   status: 'RINGING' | 'CONNECTING' | 'CONNECTED' | 'ENDED' | 'REJECTED';
 }
 
+export interface WebRtcSignalEvent {
+  callId: string;
+  fromUserId: string;
+  signalType: 'OFFER' | 'ANSWER' | 'ICE_CANDIDATE';
+  payload: any;
+}
+
 interface CallModalProps {
   call: ActiveCallSession;
   sendSignal: (callId: string, toUserId: string, signalType: string, payload: unknown) => void;
-  incomingSignal: { callId: string; fromUserId: string; signalType: string; payload: any } | null;
+  signalQueue: WebRtcSignalEvent[];
+  onConsumeSignals: () => void;
   onClose: () => void;
 }
 
-export const CallModal: React.FC<CallModalProps> = ({ call, sendSignal, incomingSignal, onClose }) => {
+export const CallModal: React.FC<CallModalProps> = ({
+  call,
+  sendSignal,
+  signalQueue,
+  onConsumeSignals,
+  onClose,
+}) => {
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const offerSentRef = useRef(false);
 
   const [status, setStatus] = useState(call.status);
   const [micOn, setMicOn] = useState(true);
@@ -45,14 +62,35 @@ export const CallModal: React.FC<CallModalProps> = ({ call, sendSignal, incoming
   const cleanupMedia = () => {
     localStreamRef.current?.getTracks().forEach((tr) => tr.stop());
     localStreamRef.current = null;
-    pcRef.current?.close();
-    pcRef.current = null;
+    if (pcRef.current) {
+      pcRef.current.close();
+      pcRef.current = null;
+    }
+    pendingIceRef.current = [];
+    offerSentRef.current = false;
   };
 
   useEffect(() => () => cleanupMedia(), []);
 
-  const createPeerConnection = async () => {
-    let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+  const flushPendingIce = async (pc: RTCPeerConnection) => {
+    const queued = [...pendingIceRef.current];
+    pendingIceRef.current = [];
+    for (const candidate of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch {
+        // ignore stale ICE candidate
+      }
+    }
+  };
+
+  const ensurePeerConnection = async () => {
+    if (pcRef.current) return pcRef.current;
+
+    let iceServers: RTCIceServer[] = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+    ];
     try {
       const { data } = await api.get<{ iceServers: RTCIceServer[] }>('/calls/ice-servers');
       if (data.iceServers?.length) iceServers = data.iceServers;
@@ -61,21 +99,31 @@ export const CallModal: React.FC<CallModalProps> = ({ call, sendSignal, incoming
     }
 
     const pc = new RTCPeerConnection({ iceServers });
+
     pc.onicecandidate = (e) => {
       if (e.candidate) {
         sendSignal(call.callId, call.peerId, 'ICE_CANDIDATE', e.candidate.toJSON());
       }
     };
+
     pc.ontrack = (e) => {
-      if (remoteVideoRef.current && e.streams[0]) {
-        remoteVideoRef.current.srcObject = e.streams[0];
-        setStatus('CONNECTED');
+      const remoteStream = e.streams[0];
+      if (!remoteStream) return;
+      if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStream;
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.srcObject = remoteStream;
+        remoteAudioRef.current.play().catch(() => {});
       }
+      setStatus('CONNECTED');
     };
+
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') setStatus('CONNECTED');
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        setError('Peer connection ended or failed (check STUN/TURN configuration).');
+      if (pc.connectionState === 'connected') {
+        setStatus('CONNECTED');
+        setError('');
+      }
+      if (pc.connectionState === 'failed') {
+        setError('Connection failed — try configuring a TURN server for restrictive networks.');
       }
     };
 
@@ -95,56 +143,67 @@ export const CallModal: React.FC<CallModalProps> = ({ call, sendSignal, incoming
     return pc;
   };
 
-  // Start WebRTC offer when outgoing call starts
+  // Caller sends WebRTC OFFER ONLY AFTER callee accepts (eliminates mount race condition)
   useEffect(() => {
-    if (call.direction === 'outgoing' && status === 'RINGING' && !pcRef.current) {
-      createPeerConnection().then(async (pc) => {
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        sendSignal(call.callId, call.peerId, 'OFFER', offer);
-      });
-    }
-  }, [call.callId, call.direction]);
-
-  // Handle incoming SDP / ICE signals
-  useEffect(() => {
-    if (!incomingSignal || incomingSignal.callId !== call.callId) return;
-    (async () => {
-      try {
-        if (!pcRef.current && incomingSignal.signalType === 'OFFER') {
-          await createPeerConnection();
+    if (
+      call.direction === 'outgoing' &&
+      (call.status === 'CONNECTING' || call.status === 'CONNECTED') &&
+      !offerSentRef.current
+    ) {
+      offerSentRef.current = true;
+      (async () => {
+        try {
+          const pc = await ensurePeerConnection();
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          sendSignal(call.callId, call.peerId, 'OFFER', offer);
+        } catch {
+          setError('Failed to start WebRTC offer.');
         }
-        const pc = pcRef.current;
-        if (!pc) return;
-        if (incomingSignal.signalType === 'OFFER') {
-          await pc.setRemoteDescription(new RTCSessionDescription(incomingSignal.payload));
-          if (status === 'CONNECTING' || status === 'CONNECTED') {
+      })();
+    }
+  }, [call.callId, call.direction, call.status]);
+
+  // Process ALL queued WebRTC signals in order (never drops ICE candidates)
+  useEffect(() => {
+    if (!signalQueue.length) return;
+    const relevant = signalQueue.filter((s) => s.callId === call.callId);
+    onConsumeSignals();
+    if (!relevant.length) return;
+
+    (async () => {
+      for (const sig of relevant) {
+        try {
+          const pc = await ensurePeerConnection();
+          if (sig.signalType === 'OFFER') {
+            await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+            await flushPendingIce(pc);
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             sendSignal(call.callId, call.peerId, 'ANSWER', answer);
+            setStatus('CONNECTED');
+          } else if (sig.signalType === 'ANSWER') {
+            await pc.setRemoteDescription(new RTCSessionDescription(sig.payload));
+            await flushPendingIce(pc);
+            setStatus('CONNECTED');
+          } else if (sig.signalType === 'ICE_CANDIDATE' && sig.payload) {
+            if (pc.remoteDescription) {
+              await pc.addIceCandidate(new RTCIceCandidate(sig.payload));
+            } else {
+              pendingIceRef.current.push(sig.payload);
+            }
           }
-        } else if (incomingSignal.signalType === 'ANSWER') {
-          await pc.setRemoteDescription(new RTCSessionDescription(incomingSignal.payload));
-          setStatus('CONNECTED');
-        } else if (incomingSignal.signalType === 'ICE_CANDIDATE' && incomingSignal.payload) {
-          await pc.addIceCandidate(new RTCIceCandidate(incomingSignal.payload));
+        } catch {
+          // ignore transient negotiation errors
         }
-      } catch {
-        // ignore transient negotiation errors
       }
     })();
-  }, [incomingSignal]);
+  }, [signalQueue]);
 
   const handleAccept = async () => {
     setStatus('CONNECTING');
+    await ensurePeerConnection();
     await api.patch(`/calls/${call.callId}/status?status=ACCEPTED`).catch(() => {});
-    const pc = pcRef.current || (await createPeerConnection());
-    if (pc.remoteDescription && pc.remoteDescription.type === 'offer') {
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      sendSignal(call.callId, call.peerId, 'ANSWER', answer);
-      setStatus('CONNECTED');
-    }
   };
 
   const handleReject = async () => {
@@ -173,13 +232,18 @@ export const CallModal: React.FC<CallModalProps> = ({ call, sendSignal, incoming
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/90 glass flex items-center justify-center p-4">
+      {/* Always-mounted audio element for reliable 2-way voice playback */}
+      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+
       <div className="w-full max-w-2xl rounded-3xl border border-white/10 bg-slate-900 shadow-2xl overflow-hidden flex flex-col">
         <div className="relative h-80 bg-slate-950 flex flex-col items-center justify-center">
           <video
             ref={remoteVideoRef}
             autoPlay
             playsInline
-            className={`absolute inset-0 h-full w-full object-cover ${call.callType === 'VIDEO' && status === 'CONNECTED' ? 'opacity-100' : 'opacity-0'}`}
+            className={`absolute inset-0 h-full w-full object-cover ${
+              call.callType === 'VIDEO' && status === 'CONNECTED' ? 'opacity-100' : 'opacity-0'
+            }`}
           />
           {!(call.callType === 'VIDEO' && status === 'CONNECTED') && (
             <div className="relative z-10 flex flex-col items-center gap-3 text-center">
@@ -187,7 +251,13 @@ export const CallModal: React.FC<CallModalProps> = ({ call, sendSignal, incoming
               <h2 className="text-xl font-bold text-white">{call.peerName}</h2>
               <p className="text-sm text-indigo-300">
                 {call.callType === 'VIDEO' ? 'Video Call' : 'Voice Call'} ·{' '}
-                {status === 'CONNECTED' ? fmt : status === 'RINGING' ? (call.direction === 'incoming' ? 'Incoming call...' : 'Ringing...') : 'Connecting...'}
+                {status === 'CONNECTED'
+                  ? fmt
+                  : status === 'RINGING'
+                  ? call.direction === 'incoming'
+                    ? 'Incoming call...'
+                    : 'Ringing...'
+                  : 'Connecting...'}
               </p>
             </div>
           )}
@@ -212,24 +282,48 @@ export const CallModal: React.FC<CallModalProps> = ({ call, sendSignal, incoming
         <div className="p-5 flex items-center justify-center gap-4">
           {call.direction === 'incoming' && status === 'RINGING' ? (
             <>
-              <button onClick={handleReject} className="h-14 w-14 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg" title="Reject">
+              <button
+                onClick={handleReject}
+                className="h-14 w-14 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg"
+                title="Reject"
+              >
                 <PhoneOff className="h-6 w-6" />
               </button>
-              <button onClick={handleAccept} className="h-14 w-14 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg" title="Accept">
+              <button
+                onClick={handleAccept}
+                className="h-14 w-14 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg"
+                title="Accept"
+              >
                 <Phone className="h-6 w-6" />
               </button>
             </>
           ) : (
             <>
-              <button onClick={toggleMic} className={`h-12 w-12 rounded-full flex items-center justify-center ${micOn ? 'bg-slate-800 text-white' : 'bg-rose-500/20 text-rose-400'}`} title="Toggle Microphone">
+              <button
+                onClick={toggleMic}
+                className={`h-12 w-12 rounded-full flex items-center justify-center ${
+                  micOn ? 'bg-slate-800 text-white' : 'bg-rose-500/20 text-rose-400'
+                }`}
+                title="Toggle Microphone"
+              >
                 {micOn ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
               </button>
               {call.callType === 'VIDEO' && (
-                <button onClick={toggleCam} className={`h-12 w-12 rounded-full flex items-center justify-center ${camOn ? 'bg-slate-800 text-white' : 'bg-rose-500/20 text-rose-400'}`} title="Toggle Camera">
+                <button
+                  onClick={toggleCam}
+                  className={`h-12 w-12 rounded-full flex items-center justify-center ${
+                    camOn ? 'bg-slate-800 text-white' : 'bg-rose-500/20 text-rose-400'
+                  }`}
+                  title="Toggle Camera"
+                >
                   {camOn ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
                 </button>
               )}
-              <button onClick={handleHangup} className="h-14 w-14 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg" title="End Call">
+              <button
+                onClick={handleHangup}
+                className="h-14 w-14 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg"
+                title="End Call"
+              >
                 <PhoneOff className="h-6 w-6" />
               </button>
             </>

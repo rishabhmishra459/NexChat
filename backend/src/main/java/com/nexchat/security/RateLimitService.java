@@ -16,13 +16,15 @@ public class RateLimitService {
 
     private final StringRedisTemplate redisTemplate;
     private final Map<String, LocalWindow> fallbackWindows = new ConcurrentHashMap<>();
+    private volatile long redisRetryAfterMs = 0L;
 
     public RateLimitService(@Autowired(required = false) StringRedisTemplate redisTemplate) {
         this.redisTemplate = redisTemplate;
     }
 
     public void checkLimit(String key, long maxRequests, Duration window) {
-        boolean allowed = redisTemplate != null
+        long now = System.currentTimeMillis();
+        boolean allowed = (redisTemplate != null && now >= redisRetryAfterMs)
                 ? checkRedis(key, maxRequests, window)
                 : checkLocal(key, maxRequests, window);
         if (!allowed) {
@@ -39,6 +41,8 @@ public class RateLimitService {
             }
             return count == null || count <= maxRequests;
         } catch (Exception e) {
+            // Back off from unavailable Redis for 60s so requests stay fast
+            redisRetryAfterMs = System.currentTimeMillis() + 60_000L;
             return checkLocal(key, maxRequests, window);
         }
     }

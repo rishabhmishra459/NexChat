@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Client } from '@stomp/stompjs';
 import { useAuthStore } from '../store/authStore';
 
@@ -11,6 +11,8 @@ export function useStompClient(
   const token = useAuthStore((s) => s.accessToken);
   const userId = useAuthStore((s) => s.user?.id);
   const clientRef = useRef<Client | null>(null);
+  const [connected, setConnected] = useState(false);
+
   const onMessageRef = useRef(onMessageEvent);
   const onTypingRef = useRef(onTypingEvent);
   const onCallRef = useRef(onCallEvent);
@@ -20,19 +22,25 @@ export function useStompClient(
   onCallRef.current = onCallEvent;
 
   useEffect(() => {
-    if (!token) return;
+    if (!token) {
+      setConnected(false);
+      return;
+    }
+
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const isRender = window.location.hostname.endsWith('.onrender.com');
-    const wsPath =
-      import.meta.env.VITE_WS_URL ||
-      (isRender ? 'wss://nexchat-78sr.onrender.com/ws' : '/ws');
-    const brokerURL = wsPath.startsWith('ws') ? wsPath : `${protocol}//${window.location.host}${wsPath}`;
+    const wsPath = import.meta.env.VITE_WS_URL || '/ws';
+    const brokerURL = wsPath.startsWith('ws')
+      ? wsPath
+      : `${protocol}//${window.location.host}${wsPath}`;
 
     const client = new Client({
       brokerURL,
       connectHeaders: { Authorization: `Bearer ${token}` },
-      reconnectDelay: 5000,
+      reconnectDelay: 3000,
+      heartbeatIncoming: 10000,
+      heartbeatOutgoing: 10000,
       onConnect: () => {
+        setConnected(true);
         if (conversationId) {
           client.subscribe(`/topic/conversations/${conversationId}`, (frame) => {
             try {
@@ -59,11 +67,16 @@ export function useStompClient(
           });
         }
       },
+      onDisconnect: () => setConnected(false),
+      onWebSocketClose: () => setConnected(false),
+      onStompError: () => setConnected(false),
     });
+
     client.activate();
     clientRef.current = client;
 
     return () => {
+      setConnected(false);
       client.deactivate();
       clientRef.current = null;
     };
@@ -87,5 +100,5 @@ export function useStompClient(
     }
   };
 
-  return { sendTyping, sendSignal, clientRef };
+  return { sendTyping, sendSignal, connected, clientRef };
 }

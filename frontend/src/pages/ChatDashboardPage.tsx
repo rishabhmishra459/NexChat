@@ -8,7 +8,7 @@ import { api } from '../services/api';
 import { useAuthStore } from '../store/authStore';
 import { useStompClient } from '../hooks/useStompClient';
 import { Avatar } from '../components/Avatar';
-import { CallModal, type ActiveCallSession } from '../components/CallModal';
+import { CallModal, type ActiveCallSession, type WebRtcSignalEvent } from '../components/CallModal';
 import type { Conversation, Message, PageResponse, UserSummary } from '../types';
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '🚀', '🙏'];
@@ -32,7 +32,7 @@ export const ChatDashboardPage: React.FC = () => {
   const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [activeCall, setActiveCall] = useState<ActiveCallSession | null>(null);
-  const [incomingSignal, setIncomingSignal] = useState<{ callId: string; fromUserId: string; signalType: string; payload: any } | null>(null);
+  const [signalQueue, setSignalQueue] = useState<WebRtcSignalEvent[]>([]);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -69,13 +69,14 @@ export const ChatDashboardPage: React.FC = () => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
-  const { sendTyping, sendSignal } = useStompClient(
+  const { sendTyping, sendSignal, connected } = useStompClient(
     activeId,
     (evt) => {
       const msg = evt.message as Message | undefined;
       if (!msg) return;
       if (evt.event === 'MESSAGE_CREATED') {
         setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+        loadConversations();
       } else if (evt.event === 'MESSAGE_UPDATED' || evt.event === 'MESSAGE_DELETED' || evt.event === 'MESSAGE_REACTION') {
         setMessages((prev) => prev.map((m) => (m.id === msg.id ? msg : m)));
       }
@@ -101,19 +102,34 @@ export const ChatDashboardPage: React.FC = () => {
         const c = evt.call as any;
         if (c.status === 'ENDED' || c.status === 'REJECTED' || c.status === 'MISSED') {
           setActiveCall(null);
+          setSignalQueue([]);
         } else if (c.status === 'ACCEPTED') {
           setActiveCall((prev) => (prev ? { ...prev, status: 'CONNECTED' } : null));
         }
       } else if (evt.event === 'WEBRTC_SIGNAL') {
-        setIncomingSignal({
-          callId: evt.callId as string,
-          fromUserId: evt.fromUserId as string,
-          signalType: evt.signalType as string,
-          payload: evt.payload,
-        });
+        setSignalQueue((prev) => [
+          ...prev,
+          {
+            callId: evt.callId as string,
+            fromUserId: evt.fromUserId as string,
+            signalType: evt.signalType as 'OFFER' | 'ANSWER' | 'ICE_CANDIDATE',
+            payload: evt.payload,
+          },
+        ]);
       }
     }
   );
+
+  // Fallback sync so messages & new conversations always arrive even if WebSocket briefly drops
+  useEffect(() => {
+    const interval = setInterval(() => {
+      loadConversations();
+      if (activeId && !connected) {
+        loadMessages(activeId);
+      }
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [activeId, connected, showArchived]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -338,10 +354,11 @@ export const ChatDashboardPage: React.FC = () => {
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-slate-400 flex items-center gap-1.5">
+                    <span className={`inline-block h-1.5 w-1.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
                     {typingUser
                       ? `${typingUser} is typing...`
-                      : `${activeConv.members.length} participant${activeConv.members.length === 1 ? '' : 's'}`}
+                      : `${activeConv.members.length} participant${activeConv.members.length === 1 ? '' : 's'}${connected ? ' · Live' : ' · Syncing...'}`}
                   </p>
                 </div>
               </div>
@@ -612,10 +629,11 @@ export const ChatDashboardPage: React.FC = () => {
         <CallModal
           call={activeCall}
           sendSignal={sendSignal}
-          incomingSignal={incomingSignal}
+          signalQueue={signalQueue}
+          onConsumeSignals={() => setSignalQueue([])}
           onClose={() => {
             setActiveCall(null);
-            setIncomingSignal(null);
+            setSignalQueue([]);
           }}
         />
       )}
