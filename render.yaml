@@ -1,28 +1,16 @@
-# Render Blueprint for NexChat AI
-# Docs: https://render.com/docs/blueprint-spec
+# Render Blueprint for NexChat AI (Reuses existing/external PostgreSQL; no new free DB/Redis created)
 #
-# After pushing this repo to GitHub:
-# 1. Render Dashboard -> New -> Blueprint -> select your GitHub repo.
-# 2. Fill in the prompted env vars (marked sync: false):
-#    - JWT_SECRET: random string, MINIMUM 64 characters (e.g. openssl rand -base64 64)
-#    - CORS_ALLOWED_ORIGINS: your frontend URL (e.g. https://nexchat-frontend.onrender.com)
-#    - FRONTEND_URL: your frontend URL
-#    - AI_PROVIDER_API_KEY: OpenAI / compatible API key (or "disabled")
-#    - VITE_API_BASE_URL: https://<your-backend>.onrender.com/api/v1
-#    - VITE_WS_URL: wss://<your-backend>.onrender.com/ws
-
-databases:
-  - name: nexchat-postgres
-    databaseName: nexchat
-    user: nexchat
-    plan: free
+# In Render Dashboard -> nexchat-backend -> Environment, set:
+#   - DB_HOST, DB_PORT, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD (from your existing Render Postgres or Neon)
+#   - JWT_SECRET: random string, MINIMUM 64 characters
+#   - CORS_ALLOWED_ORIGINS: https://<your-frontend>.onrender.com
+#   - FRONTEND_URL: https://<your-frontend>.onrender.com
+#   - AI_PROVIDER_API_KEY: OpenAI / compatible API key (or "disabled")
+# And in nexchat-frontend -> Environment:
+#   - VITE_API_BASE_URL: https://<your-backend>.onrender.com/api/v1
+#   - VITE_WS_URL: wss://<your-backend>.onrender.com/ws
 
 services:
-  - type: keyvalue
-    name: nexchat-redis
-    plan: free
-    ipAllowList: []
-
   - type: web
     name: nexchat-backend
     runtime: docker
@@ -35,36 +23,22 @@ services:
         value: prod
       - key: MANAGEMENT_HEALTH_MAIL_ENABLED
         value: "false"
+      - key: MANAGEMENT_HEALTH_REDIS_ENABLED
+        value: "false"
       - key: DB_HOST
-        fromDatabase:
-          name: nexchat-postgres
-          property: host
+        sync: false
       - key: DB_PORT
-        fromDatabase:
-          name: nexchat-postgres
-          property: port
+        value: "5432"
       - key: POSTGRES_DB
-        fromDatabase:
-          name: nexchat-postgres
-          property: database
+        sync: false
       - key: POSTGRES_USER
-        fromDatabase:
-          name: nexchat-postgres
-          property: user
+        sync: false
       - key: POSTGRES_PASSWORD
-        fromDatabase:
-          name: nexchat-postgres
-          property: password
+        sync: false
       - key: REDIS_HOST
-        fromService:
-          type: keyvalue
-          name: nexchat-redis
-          property: host
+        value: localhost
       - key: REDIS_PORT
-        fromService:
-          type: keyvalue
-          name: nexchat-redis
-          property: port
+        value: "6379"
       - key: JWT_SECRET
         sync: false
       - key: FILE_SIGNING_SECRET
