@@ -40,7 +40,7 @@ export function useStompClient(
       try {
         onMessageRef.current(JSON.parse(frame.body));
       } catch {
-        // ignore malformed event
+
       }
     });
 
@@ -48,12 +48,11 @@ export function useStompClient(
       try {
         onTypingRef.current?.(JSON.parse(frame.body));
       } catch {
-        // ignore malformed event
+
       }
     });
   }, []);
 
-  // Single persistent connection per authenticated user session
   useEffect(() => {
     if (!token || !userId) {
       setConnected(false);
@@ -79,14 +78,14 @@ export function useStompClient(
           try {
             onCallRef.current?.(JSON.parse(frame.body));
           } catch {
-            // ignore
+
           }
         });
         client.subscribe(`/topic/users/${userId}/messages`, (frame) => {
           try {
             onUserMessageRef.current?.(JSON.parse(frame.body));
           } catch {
-            // ignore
+
           }
         });
         subscribeToConversation(client, activeConvIdRef.current);
@@ -110,7 +109,6 @@ export function useStompClient(
     };
   }, [token, userId, subscribeToConversation]);
 
-  // Dynamically switch active conversation subscription without dropping WebSocket
   useEffect(() => {
     const client = clientRef.current;
     if (client?.connected) {

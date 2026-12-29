@@ -25,7 +25,7 @@ export const AppLayout: React.FC = () => {
     try {
       await api.post('/auth/logout');
     } catch {
-      // ignore
+
     }
     clearAuth();
     navigate('/login');
@@ -43,7 +43,7 @@ export const AppLayout: React.FC = () => {
 
   return (
     <div className="h-screen flex bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden">
-      {/* Navigation Rail */}
+
       <aside className="w-18 shrink-0 flex flex-col items-center justify-between py-4 border-r border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/90">
         <div className="flex flex-col items-center gap-6">
           <div className="h-10 w-10 rounded-xl gradient-brand flex items-center justify-center shadow-lg shadow-indigo-500/20">

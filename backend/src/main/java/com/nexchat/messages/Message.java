@@ -24,7 +24,7 @@ public class Message {
     private String content;
 
     @Column(nullable = false, length = 20)
-    private String type = "TEXT"; // TEXT, IMAGE, FILE, SYSTEM, AI
+    private String type = "TEXT";
 
     @Column(name = "ai_generated", nullable = false)
     private boolean aiGenerated = false;

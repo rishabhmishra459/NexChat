@@ -136,7 +136,6 @@ public class AuthService {
         RefreshToken existing = refreshTokenRepository.findByTokenHash(hash)
                 .orElseThrow(() -> ApiException.unauthorized("REFRESH_INVALID", "Invalid refresh token"));
 
-        // Reuse detection: if a previously revoked token is reused, revoke the entire family!
         if (existing.isRevoked()) {
             refreshTokenRepository.revokeFamily(existing.getFamilyId());
             auditService.log(existing.getUserId(), "AUTH_REFRESH_REUSE_DETECTED", "SESSION",

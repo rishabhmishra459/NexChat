@@ -326,7 +326,7 @@ export const ChatDashboardPage: React.FC = () => {
 
   return (
     <div className="h-full flex bg-white dark:bg-slate-950">
-      {/* Sidebar */}
+
       <aside className="w-80 shrink-0 border-r border-slate-200 dark:border-white/10 flex flex-col bg-slate-50/70 dark:bg-slate-900/50">
         <div className="p-4 border-b border-slate-200 dark:border-white/10 space-y-3">
           <div className="flex items-center justify-between">
@@ -409,7 +409,6 @@ export const ChatDashboardPage: React.FC = () => {
         </div>
       </aside>
 
-      {/* Main Chat Pane */}
       <section className="flex-1 flex flex-col min-w-0">
         {activeConv ? (
           <>
@@ -704,7 +703,6 @@ export const ChatDashboardPage: React.FC = () => {
         )}
       </section>
 
-      {/* New Chat / Group Modal */}
       {showNewModal && (
         <div className="fixed inset-0 bg-black/60 glass flex items-center justify-center z-50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900 p-6 shadow-2xl space-y-4">

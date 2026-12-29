@@ -136,7 +136,6 @@ public class CallController {
         return ResponseEntity.ok(call);
     }
 
-    // Relays WebRTC SDP offer/answer and ICE candidates ONLY — media travels directly via WebRTC DTLS-SRTP.
     @MessageMapping("/calls.signal")
     public void signal(@Payload SignalMessage msg, Principal principal) {
         if (msg == null || msg.toUserId() == null || msg.callId() == null || msg.signalType() == null) {

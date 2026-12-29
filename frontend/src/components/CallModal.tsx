@@ -84,7 +84,7 @@ export const CallModal: React.FC<CallModalProps> = ({
       try {
         await pc.addIceCandidate(new RTCIceCandidate(c));
       } catch {
-        // ignore stale candidate
+
       }
     }
   }, []);
@@ -102,7 +102,7 @@ export const CallModal: React.FC<CallModalProps> = ({
         const { data } = await api.get<{ iceServers: RTCIceServer[] }>('/calls/ice-servers');
         if (data.iceServers?.length) iceServers = data.iceServers;
       } catch {
-        // fallback to default Google STUN servers
+
       }
 
       const pc = new RTCPeerConnection({ iceServers });
@@ -185,11 +185,10 @@ export const CallModal: React.FC<CallModalProps> = ({
         }
       }
     } catch {
-      // ignore transient negotiation errors
+
     }
   }, [call.callId, call.peerId, ensurePeerConnection, flushIceCandidates, sendSignal]);
 
-  // Register live signal handler and process any signals that arrived before modal mounted
   useEffect(() => {
     registerSignalHandler(handleSignal);
     const matching = bufferedSignals.filter((s) => s.callId === call.callId);
@@ -202,7 +201,6 @@ export const CallModal: React.FC<CallModalProps> = ({
     return () => registerSignalHandler(null);
   }, [call.callId, handleSignal, registerSignalHandler, bufferedSignals, onClearBufferedSignals]);
 
-  // Caller initiates WebRTC offer immediately
   useEffect(() => {
     if (call.direction === 'outgoing' && !creatingPcPromiseRef.current) {
       ensurePeerConnection()

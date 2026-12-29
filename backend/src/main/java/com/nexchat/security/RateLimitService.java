@@ -41,7 +41,7 @@ public class RateLimitService {
             }
             return count == null || count <= maxRequests;
         } catch (Exception e) {
-            // Back off for 30s so deployments without Redis stay fast
+
             redisRetryAfterMs = System.currentTimeMillis() + 30_000L;
             return checkLocal(key, maxRequests, window);
         }

@@ -12,7 +12,7 @@ public class Conversation {
     private UUID id;
 
     @Column(nullable = false, length = 20)
-    private String type; // DIRECT, GROUP, AI
+    private String type;
 
     @Column(length = 150)
     private String title;

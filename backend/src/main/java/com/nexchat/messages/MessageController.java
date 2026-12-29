@@ -239,7 +239,7 @@ public class MessageController {
         MessageDto dto = toDto(msg);
         Map<String, Object> payload = Map.of("event", "MESSAGE_CREATED", "message", dto);
         messagingTemplate.convertAndSend("/topic/conversations/" + conversationId, payload);
-        // Notify every conversation member's personal channel so sidebars and badges update in real time
+
         for (ConversationMember member : memberRepository.findByIdConversationId(conversationId)) {
             messagingTemplate.convertAndSend("/topic/users/" + member.getId().getUserId() + "/messages", payload);
         }

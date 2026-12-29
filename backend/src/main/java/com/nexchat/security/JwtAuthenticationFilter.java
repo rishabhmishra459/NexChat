@@ -41,7 +41,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         SecurityContextHolder.getContext().setAuthentication(auth);
                     }
                 } catch (Exception ignored) {
-                    // Invalid or deleted user; continue unauthenticated
+
                 }
             }
         }

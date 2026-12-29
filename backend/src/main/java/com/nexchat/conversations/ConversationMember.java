@@ -14,7 +14,7 @@ public class ConversationMember {
     private MemberId id;
 
     @Column(nullable = false, length = 20)
-    private String role = "MEMBER"; // OWNER, ADMIN, MEMBER
+    private String role = "MEMBER";
 
     @Column(nullable = false)
     private boolean archived = false;

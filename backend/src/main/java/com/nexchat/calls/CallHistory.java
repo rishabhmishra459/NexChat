@@ -21,10 +21,10 @@ public class CallHistory {
     private UUID calleeId;
 
     @Column(name = "call_type", nullable = false, length = 16)
-    private String callType; // VOICE, VIDEO
+    private String callType;
 
     @Column(nullable = false, length = 24)
-    private String status; // RINGING, ACCEPTED, REJECTED, MISSED, ENDED
+    private String status;
 
     @Column(name = "started_at", nullable = false)
     private Instant startedAt = Instant.now();

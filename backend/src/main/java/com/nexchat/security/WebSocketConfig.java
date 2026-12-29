@@ -42,7 +42,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 .map(o -> o.replaceAll("/+$", ""))
                 .filter(o -> !o.isBlank())
                 .forEach(patterns::add);
-        // Always allow Render deployment and local dev origins for same-origin WebSocket handshakes
+
         patterns.add("https://*.onrender.com");
         patterns.add("http://localhost:*");
         patterns.add("http://127.0.0.1:*");
