@@ -87,7 +87,7 @@ export const ChatDashboardPage: React.FC = () => {
   const [bufferedSignals, setBufferedSignals] = useState<WebRtcSignalEvent[]>([]);
   const [chatTheme, setChatTheme] = useState<ChatThemeKey>(() => {
     const saved = typeof window !== 'undefined' ? localStorage.getItem('nexchat_chat_theme') : null;
-    return saved && saved in CHAT_THEMES ? (saved as ChatThemeKey) : 'midnight';
+    return saved && saved in CHAT_THEMES ? (saved as ChatThemeKey) : 'emerald';
   });
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
@@ -325,10 +325,9 @@ export const ChatDashboardPage: React.FC = () => {
   );
 
   return (
-    <div className="h-full flex bg-white dark:bg-slate-950">
-
-      <aside className="w-80 shrink-0 border-r border-slate-200 dark:border-white/10 flex flex-col bg-slate-50/70 dark:bg-slate-900/50">
-        <div className="p-4 border-b border-slate-200 dark:border-white/10 space-y-3">
+    <div className="h-full flex bg-white dark:bg-[#070b0e]">
+      <aside className="w-80 shrink-0 border-r border-slate-200 dark:border-white/[0.07] flex flex-col bg-slate-50/70 dark:bg-[#0b1116]">
+        <div className="p-4 border-b border-slate-200 dark:border-white/[0.07] space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <h1 className="text-lg font-bold tracking-tight">Messages</h1>
@@ -338,13 +337,13 @@ export const ChatDashboardPage: React.FC = () => {
               />
             </div>
             <div className="flex gap-1.5">
-              <button onClick={createAiChat} title="New AI Chat" className="p-2 rounded-lg hover:bg-indigo-500/15 text-indigo-400">
+              <button onClick={createAiChat} title="New AI Chat" className="p-2 rounded-lg hover:bg-teal-500/15 text-teal-400 transition">
                 <Sparkles className="h-4 w-4" />
               </button>
               <button onClick={() => { setShowNewModal('group'); searchUsers(''); }} title="New Group" className="p-2 rounded-lg hover:bg-white/10">
                 <Users className="h-4 w-4" />
               </button>
-              <button onClick={() => { setShowNewModal('direct'); searchUsers(''); }} title="New Direct Chat" className="p-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-500">
+              <button onClick={() => { setShowNewModal('direct'); searchUsers(''); }} title="New Direct Chat" className="p-2 rounded-lg gradient-brand text-white hover:opacity-90 glow-brand transition">
                 <Plus className="h-4 w-4" />
               </button>
             </div>
@@ -384,8 +383,8 @@ export const ChatDashboardPage: React.FC = () => {
                   onClick={() => setActiveId(c.id)}
                   className={`w-full flex items-center gap-3 p-3 rounded-xl text-left transition ${
                     isActive
-                      ? 'bg-indigo-600/15 border border-indigo-500/30'
-                      : 'hover:bg-slate-200/50 dark:hover:bg-white/5 border border-transparent'
+                      ? 'bg-emerald-500/15 border border-emerald-500/30 shadow-sm'
+                      : 'hover:bg-slate-200/50 dark:hover:bg-white/[0.04] border border-transparent'
                   }`}
                 >
                   <Avatar name={c.title} src={c.type === 'DIRECT' ? peer?.avatarUrl : c.avatarUrl} online={c.type === 'DIRECT' ? peer?.online : undefined} isAi={c.type === 'AI'} />
@@ -515,10 +514,11 @@ export const ChatDashboardPage: React.FC = () => {
                   const mine = m.senderId === user?.id && !m.aiGenerated;
                   const att = (m.type === 'IMAGE' || m.type === 'FILE') ? parseAttachmentContent(m.content) : null;
                   return (
-                    <motion.div
+                      <motion.div
                       key={m.id}
-                      initial={{ opacity: 0, y: 10 }}
+                      initial={{ opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.14 }}
                       className={`group flex gap-2.5 ${mine ? 'justify-end' : 'justify-start'}`}
                     >
                       {!mine && <Avatar name={m.senderName} src={m.senderAvatar} size="sm" isAi={m.aiGenerated} />}
@@ -603,6 +603,16 @@ export const ChatDashboardPage: React.FC = () => {
                   );
                 })}
               </AnimatePresence>
+              {typingUser && (
+                <div className="flex items-center gap-2 text-xs text-teal-300 px-2">
+                  <div className="flex items-center gap-1 rounded-full bg-teal-500/15 border border-teal-500/25 px-3 py-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-teal-400 typing-dot" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-teal-400 typing-dot" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-teal-400 typing-dot" />
+                  </div>
+                  <span>{typingUser} is typing</span>
+                </div>
+              )}
               <div ref={bottomRef} />
             </div>
 

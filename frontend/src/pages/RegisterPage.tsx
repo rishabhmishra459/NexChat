@@ -29,14 +29,15 @@ export const RegisterPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 relative overflow-hidden px-4">
-      <div className="absolute -top-40 -right-40 h-96 w-96 rounded-full bg-purple-600/20 blur-3xl" />
-      <div className="absolute -bottom-40 -left-40 h-96 w-96 rounded-full bg-indigo-600/20 blur-3xl" />
+    <div className="min-h-screen flex items-center justify-center bg-[#070b0e] relative overflow-hidden px-4">
+      <div className="absolute -top-40 -right-40 h-96 w-96 rounded-full bg-emerald-500/20 blur-3xl" />
+      <div className="absolute -bottom-40 -left-40 h-96 w-96 rounded-full bg-teal-500/20 blur-3xl" />
 
       <motion.div
-        initial={{ opacity: 0, y: 18 }}
+        initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900/80 glass p-8 shadow-2xl relative z-10"
+        transition={{ duration: 0.2 }}
+        className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0d141a]/90 glass p-8 shadow-2xl relative z-10"
       >
         <div className="flex items-center gap-3 mb-6">
           <div className="h-10 w-10 rounded-xl gradient-brand flex items-center justify-center shadow-lg">

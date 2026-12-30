@@ -89,7 +89,7 @@ public class MessageController {
         assertMember(conversationId, principal.getId());
         Page<Message> result = messageRepository.findByConversationIdOrderByCreatedAtDesc(
                 conversationId, PageRequest.of(page, Math.min(size, 100)));
-        List<MessageDto> items = result.getContent().stream().map(this::toDto).toList();
+        List<MessageDto> items = toDtoBatch(result.getContent());
         return ResponseEntity.ok(new PageResponse<>(items, result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages(), result.hasNext()));
     }
@@ -105,7 +105,7 @@ public class MessageController {
         assertMember(conversationId, principal.getId());
         Page<Message> result = messageRepository.searchInConversation(
                 conversationId, q.trim(), PageRequest.of(page, Math.min(size, 50)));
-        List<MessageDto> items = result.getContent().stream().map(this::toDto).toList();
+        List<MessageDto> items = toDtoBatch(result.getContent());
         return ResponseEntity.ok(new PageResponse<>(items, result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages(), result.hasNext()));
     }
@@ -244,6 +244,46 @@ public class MessageController {
             messagingTemplate.convertAndSend("/topic/users/" + member.getId().getUserId() + "/messages", payload);
         }
         return msg;
+    }
+
+    private List<MessageDto> toDtoBatch(List<Message> messages) {
+        if (messages.isEmpty()) return List.of();
+        List<UUID> msgIds = messages.stream().map(Message::getId).toList();
+        Set<UUID> senderIds = new HashSet<>();
+        for (Message m : messages) {
+            if (m.getSenderId() != null && !m.isAiGenerated()) {
+                senderIds.add(m.getSenderId());
+            }
+        }
+        Map<UUID, User> usersById = new HashMap<>();
+        if (!senderIds.isEmpty()) {
+            userRepository.findAllById(senderIds).forEach(u -> usersById.put(u.getId(), u));
+        }
+        Map<UUID, Map<String, Long>> reactionsByMsg = reactionRepository.findByIdMessageIdIn(msgIds).stream()
+                .collect(Collectors.groupingBy(
+                        r -> r.getId().getMessageId(),
+                        Collectors.groupingBy(r -> r.getId().getEmoji(), Collectors.counting())));
+        Map<UUID, List<UUID>> readsByMsg = receiptRepository.findByIdMessageIdIn(msgIds).stream()
+                .collect(Collectors.groupingBy(
+                        r -> r.getId().getMessageId(),
+                        Collectors.mapping(r -> r.getId().getUserId(), Collectors.toList())));
+
+        return messages.stream().map(m -> {
+            String senderName = m.isAiGenerated() ? "NexChat AI" : "Deleted User";
+            String senderAvatar = null;
+            if (m.getSenderId() != null && !m.isAiGenerated()) {
+                User u = usersById.get(m.getSenderId());
+                if (u != null) {
+                    senderName = u.getDisplayName();
+                    senderAvatar = u.getAvatarUrl();
+                }
+            }
+            return new MessageDto(m.getId(), m.getConversationId(), m.getSenderId(), senderName, senderAvatar,
+                    m.getReplyToId(), m.isDeleted() ? "" : m.getContent(), m.getType(), m.isAiGenerated(),
+                    m.isEdited(), m.isDeleted(), m.getDeliveredAt(), m.getCreatedAt(),
+                    reactionsByMsg.getOrDefault(m.getId(), Map.of()),
+                    readsByMsg.getOrDefault(m.getId(), List.of()));
+        }).toList();
     }
 
     public MessageDto toDto(Message m) {

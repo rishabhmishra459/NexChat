@@ -28,7 +28,7 @@ export const Avatar: React.FC<AvatarProps> = ({ name, src, online, size = 'md', 
       ) : (
         <div
           className={`flex h-full w-full items-center justify-center rounded-full font-semibold text-white ring-2 ring-white/10 ${
-            isAi ? 'gradient-brand' : 'bg-gradient-to-br from-indigo-500 to-purple-600'
+            isAi ? 'gradient-brand' : 'bg-gradient-to-br from-emerald-500 to-cyan-600'
           }`}
         >
           {isAi ? 'AI' : initials}

@@ -67,10 +67,30 @@ public class ConversationController {
         List<ConversationMember> memberships = memberRepository.findByIdUserId(principal.getId()).stream()
                 .filter(m -> m.isArchived() == archived)
                 .toList();
+        if (memberships.isEmpty()) {
+            return ResponseEntity.ok(List.of());
+        }
+
+        List<UUID> convIds = memberships.stream().map(m -> m.getId().getConversationId()).toList();
+        Map<UUID, Conversation> convMap = new HashMap<>();
+        conversationRepository.findAllById(convIds).forEach(c -> convMap.put(c.getId(), c));
+
+        Map<UUID, List<ConversationMember>> membersByConv = memberRepository.findByIdConversationIdIn(convIds).stream()
+                .collect(java.util.stream.Collectors.groupingBy(m -> m.getId().getConversationId()));
+
+        Set<UUID> allUserIds = new HashSet<>();
+        membersByConv.values().forEach(list -> list.forEach(m -> allUserIds.add(m.getId().getUserId())));
+        Map<UUID, User> usersById = new HashMap<>();
+        userRepository.findAllById(allUserIds).forEach(u -> usersById.put(u.getId(), u));
 
         List<ConversationDto> result = memberships.stream()
-                .map(m -> conversationRepository.findById(m.getId().getConversationId()).map(c -> toDto(c, m, principal.getId())))
-                .flatMap(Optional::stream)
+                .map(m -> {
+                    Conversation c = convMap.get(m.getId().getConversationId());
+                    if (c == null) return null;
+                    return toDtoBatch(c, m, principal.getId(),
+                            membersByConv.getOrDefault(c.getId(), List.of()), usersById);
+                })
+                .filter(Objects::nonNull)
                 .sorted(Comparator.comparing(
                         (ConversationDto d) -> d.lastMessageAt() != null ? d.lastMessageAt() : d.createdAt(),
                         Comparator.reverseOrder()))
@@ -175,8 +195,17 @@ public class ConversationController {
 
     private ConversationDto toDto(Conversation c, ConversationMember me, UUID currentUserId) {
         List<ConversationMember> members = memberRepository.findByIdConversationId(c.getId());
+        Set<UUID> userIds = new HashSet<>();
+        members.forEach(m -> userIds.add(m.getId().getUserId()));
+        Map<UUID, User> usersById = new HashMap<>();
+        userRepository.findAllById(userIds).forEach(u -> usersById.put(u.getId(), u));
+        return toDtoBatch(c, me, currentUserId, members, usersById);
+    }
+
+    private ConversationDto toDtoBatch(Conversation c, ConversationMember me, UUID currentUserId,
+                                       List<ConversationMember> members, Map<UUID, User> usersById) {
         List<MemberDto> memberDtos = members.stream().map(m -> {
-            User u = userRepository.findById(m.getId().getUserId()).orElse(null);
+            User u = usersById.get(m.getId().getUserId());
             if (u == null) return null;
             return new MemberDto(u.getId(), u.getUsername(), u.getDisplayName(), u.getAvatarUrl(),
                     u.isOnline(), u.getLastSeenAt(), m.getRole());

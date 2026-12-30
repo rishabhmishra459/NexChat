@@ -25,7 +25,6 @@ export const AppLayout: React.FC = () => {
     try {
       await api.post('/auth/logout');
     } catch {
-
     }
     clearAuth();
     navigate('/login');
@@ -42,11 +41,10 @@ export const AppLayout: React.FC = () => {
   ];
 
   return (
-    <div className="h-screen flex bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden">
-
-      <aside className="w-18 shrink-0 flex flex-col items-center justify-between py-4 border-r border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/90">
+    <div className="h-screen flex bg-slate-100 dark:bg-[#070b0e] text-slate-900 dark:text-slate-100 overflow-hidden">
+      <aside className="w-18 shrink-0 flex flex-col items-center justify-between py-4 border-r border-slate-200 dark:border-white/[0.07] bg-white dark:bg-[#0c1218]">
         <div className="flex flex-col items-center gap-6">
-          <div className="h-10 w-10 rounded-xl gradient-brand flex items-center justify-center shadow-lg shadow-indigo-500/20">
+          <div className="h-10 w-10 rounded-xl gradient-brand flex items-center justify-center glow-brand transition-transform hover:scale-105">
             <Sparkles className="h-5 w-5 text-white" />
           </div>
 
@@ -57,10 +55,10 @@ export const AppLayout: React.FC = () => {
                 to={to}
                 title={label}
                 className={({ isActive }) =>
-                  `h-11 w-11 rounded-xl flex items-center justify-center transition ${
+                  `h-11 w-11 rounded-xl flex items-center justify-center transition-all duration-150 ${
                     isActive
-                      ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/30'
-                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white'
+                      ? 'gradient-brand text-white glow-brand scale-105'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-teal-500/10 hover:text-teal-500 dark:hover:text-teal-300'
                   }`
                 }
               >
@@ -74,7 +72,7 @@ export const AppLayout: React.FC = () => {
           <button
             onClick={toggleTheme}
             title="Toggle theme"
-            className="h-10 w-10 rounded-xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5"
+            className="h-10 w-10 rounded-xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-teal-500/10 hover:text-teal-400 transition"
           >
             {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
@@ -82,7 +80,7 @@ export const AppLayout: React.FC = () => {
           <button
             onClick={handleLogout}
             title="Sign out"
-            className="h-10 w-10 rounded-xl flex items-center justify-center text-slate-500 hover:text-rose-400 hover:bg-rose-500/10"
+            className="h-10 w-10 rounded-xl flex items-center justify-center text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition"
           >
             <LogOut className="h-4 w-4" />
           </button>
